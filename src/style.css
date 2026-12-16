@@ -1,0 +1,135 @@
+:root {
+  --color-bg: #020604;
+  --color-glow: #39ff88;
+  --color-text: #b8ffd6;
+  color-scheme: dark;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: ui-monospace, "Courier New", monospace;
+  overflow: hidden;
+}
+
+#app {
+  position: fixed;
+  inset: 0;
+}
+
+#game,
+#rain-canvas,
+#speed-lines,
+#vignette,
+#start-screen {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+#speed-lines,
+#vignette {
+  pointer-events: none;
+}
+
+#vignette {
+  opacity: 0;
+  background: radial-gradient(
+    ellipse at center,
+    transparent 45%,
+    rgb(0 40 20 / 0.85) 100%
+  );
+}
+
+#start-screen {
+  background: var(--color-bg);
+}
+
+#start-screen[hidden],
+#hud[hidden],
+#controls[hidden],
+#stats[hidden] {
+  display: none;
+}
+
+.start-content {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 1.5rem;
+  text-shadow: 0 0 12px var(--color-glow);
+}
+
+#jack-in {
+  font: inherit;
+  font-size: 1.5rem;
+  padding: 0.75rem 2.5rem;
+  color: var(--color-bg);
+  background: var(--color-glow);
+  border: 0;
+  cursor: pointer;
+  box-shadow: 0 0 24px var(--color-glow);
+}
+
+#jack-in:focus-visible {
+  outline: 3px solid var(--color-text);
+  outline-offset: 4px;
+}
+
+#crosshair {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  translate: -50% -50%;
+  border: 1px solid var(--color-glow);
+  border-radius: 50%;
+}
+
+.bar-group {
+  position: absolute;
+  left: 1rem;
+  bottom: 1rem;
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.75rem;
+}
+
+progress {
+  width: 200px;
+  accent-color: var(--color-glow);
+}
+
+#controls {
+  position: absolute;
+  right: 1rem;
+  top: 1rem;
+  padding: 0.75rem 1rem;
+  background: rgb(0 0 0 / 0.7);
+  border: 1px solid var(--color-glow);
+  font-size: 0.8rem;
+}
+
+#controls h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+
+#controls ul {
+  margin: 0;
+  padding-left: 1rem;
+}
+
+#stats {
+  position: absolute;
+  left: 1rem;
+  top: 1rem;
+  font-size: 0.75rem;
+}
