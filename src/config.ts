@@ -20,22 +20,30 @@ export const PLAYER = {
   wallRunGravityScale: 0.15,
   wallRunRoll: 0.12,
   wallRunMaxTime: 1.6,
+  airEase: 8,
+  rollEase: 12,
+  wallRunRollEase: 14,
 } as const;
 
 export const FLIGHT = {
   speed: 40,
   superSpeed: 220,
   boomSpeed: 150,
+  boomRearmRatio: 0.8,
   accel: 4,
   landSpeed: 6,
   diveImpactSpeed: 60,
   maxBank: 0.5,
+  bankGain: 0.15,
+  bankEase: 10,
   bobAmp: 0.15,
 } as const;
 
 export const CAMERA = {
   fov: 75,
   superFov: 100,
+  fovEase: 8,
+  superFovEase: 6,
 } as const;
 
 export const TIME = {
@@ -44,6 +52,7 @@ export const TIME = {
   easeSec: 0.35,
   drainPerSec: 0.12,
   refillPerSec: 0.06,
+  minFocus: 0.1,
 } as const;
 
 export const CITY = {
@@ -69,5 +78,8 @@ export const FOG = {
 
 export const FX = {
   launchShake: 0.6,
+  boomShake: 0.3,
+  impactShake: 0.9,
+  landShake: 0.15,
   maxDecals: 16,
 } as const;

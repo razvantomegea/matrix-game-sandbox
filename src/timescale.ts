@@ -7,8 +7,6 @@ export interface TimeScale {
   focus: number;
 }
 
-const MIN_TOGGLE_FOCUS = 0.1;
-
 export function createTimeScale(): TimeScale {
   return {
     world: 1,
@@ -23,7 +21,7 @@ export function toggle(t: TimeScale): boolean {
     t.active = false;
     return true;
   }
-  if (t.focus < MIN_TOGGLE_FOCUS) {
+  if (t.focus < TIME.minFocus) {
     return false;
   }
   t.active = true;

@@ -358,4 +358,27 @@ describe('updatePlayer', () => {
     expect(flyer.mode).toBe('flying');
     expect(flightEvents.filter((e) => e.type === 'boom')).toHaveLength(1);
   });
+
+  it('lands on the ground when entering a wall-run just above a surface', () => {
+    const tower = { minX: 1, maxX: 17, minZ: -60, maxZ: 60, height: 120 };
+    const world = buildWorld([tower], 40);
+    const s = createPlayerState(new Vector3(0.4, 0.01, 20));
+    s.mode = 'air';
+    s.vel.set(0, -4, -16);
+    const events: GameEvent[] = [];
+
+    updatePlayer(
+      s,
+      idleIntent({ move: { x: 0, z: 1 }, sprint: true }),
+      world,
+      LOOP.fixedDt,
+      (e) => events.push(e),
+    );
+
+    expect(s.mode).toBe('ground');
+    expect(s.pos.y).toBe(0);
+    expect(s.vel.y).toBe(0);
+    expect(s.wallSide).toBe(0);
+    expect(events.map((e) => e.type)).toEqual(['land']);
+  });
 });

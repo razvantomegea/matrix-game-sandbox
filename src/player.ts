@@ -33,11 +33,13 @@ export type GameEvent =
   | { type: 'boom'; pos: Vector3; strength: number; dir: Vector3 };
 
 const MAX_PITCH = 1.55;
-const BOOM_REARM_RATIO = 0.8;
-const BANK_GAIN = 0.15;
 
-function easeToward(current: number, target: number, rate: number, dt: number): number {
-  return current + (target - current) * (1 - Math.exp(-rate * dt));
+interface PlanarMove {
+  rightX: number;
+  rightZ: number;
+  wishVelX: number;
+  wishVelZ: number;
+  hasInput: boolean;
 }
 
 export function createPlayerState(spawnPos = new Vector3(0, 0, 0)): PlayerState {
@@ -81,6 +83,55 @@ function normalizeMove(move: { x: number; z: number }): { x: number; z: number }
   return move;
 }
 
+function computePlanarMove(
+  yaw: number,
+  move: { x: number; z: number },
+  sprint: boolean,
+): PlanarMove {
+  const forwardX = -Math.sin(yaw);
+  const forwardZ = -Math.cos(yaw);
+  const rightX = Math.cos(yaw);
+  const rightZ = -Math.sin(yaw);
+  const speed = sprint ? PLAYER.sprintSpeed : PLAYER.walkSpeed;
+  return {
+    rightX,
+    rightZ,
+    wishVelX: (forwardX * move.z + rightX * move.x) * speed,
+    wishVelZ: (forwardZ * move.z + rightZ * move.x) * speed,
+    hasInput: move.x !== 0 || move.z !== 0,
+  };
+}
+
+function completeLanding(
+  s: PlayerState,
+  ground: number,
+  downSpeed: number,
+  emit: (e: GameEvent) => void,
+): void {
+  s.pos.y = ground;
+  s.vel.y = 0;
+  s.mode = 'ground';
+  s.wallSide = 0;
+  s.wallTime = 0;
+  emit({
+    type: 'land',
+    pos: s.pos.clone(),
+    strength: Math.min(1, Math.max(0, downSpeed) / PLAYER.jumpVel),
+  });
+}
+
+function landIfGrounded(
+  s: PlayerState,
+  w: World,
+  prevFootY: number,
+  emit: (e: GameEvent) => void,
+): void {
+  const ground = groundHeightAt(w, s.pos.x, s.pos.z, s.pos.y, prevFootY);
+  if (s.pos.y <= ground && s.vel.y <= 0) {
+    completeLanding(s, ground, -s.vel.y, emit);
+  }
+}
+
 function updateFlying(
   s: PlayerState,
   i: Intent,
@@ -109,17 +160,19 @@ function updateFlying(
 
   const maxSpeed = i.sprint ? FLIGHT.superSpeed : FLIGHT.speed;
   const targetVel = wish.multiplyScalar(maxSpeed);
-  s.vel.lerp(targetVel, 1 - Math.exp(-FLIGHT.accel * dt));
+  s.vel.x = MathUtils.damp(s.vel.x, targetVel.x, FLIGHT.accel, dt);
+  s.vel.y = MathUtils.damp(s.vel.y, targetVel.y, FLIGHT.accel, dt);
+  s.vel.z = MathUtils.damp(s.vel.z, targetVel.z, FLIGHT.accel, dt);
   s.pos.addScaledVector(s.vel, dt);
 
   const speed = s.vel.length();
   const targetFov = i.sprint ? CAMERA.superFov : CAMERA.fov;
-  s.fov = easeToward(s.fov, targetFov, 6, dt);
+  s.fov = MathUtils.damp(s.fov, targetFov, CAMERA.superFovEase, dt);
 
   const yawRate = dt > 0 ? i.yawDelta / dt : 0;
-  const targetBank = yawRate * BANK_GAIN;
+  const targetBank = yawRate * FLIGHT.bankGain;
   s.roll = MathUtils.clamp(
-    easeToward(s.roll, targetBank, 10, dt),
+    MathUtils.damp(s.roll, targetBank, FLIGHT.bankEase, dt),
     -FLIGHT.maxBank,
     FLIGHT.maxBank,
   );
@@ -140,11 +193,7 @@ function updateFlying(
       return;
     }
     if (speed < FLIGHT.landSpeed) {
-      s.vel.y = 0;
-      s.mode = 'ground';
-      s.wallTime = 0;
-      const strength = Math.min(1, Math.max(0, downSpeed) / PLAYER.jumpVel);
-      emit({ type: 'land', pos: s.pos.clone(), strength });
+      completeLanding(s, ground, downSpeed, emit);
       resolveCollisions(w, s.pos, PLAYER.radius);
       return;
     }
@@ -178,7 +227,7 @@ function updateFlying(
       strength: 1,
       dir: s.vel.clone().divideScalar(postSpeed),
     });
-  } else if (!s.boomArmed && postSpeed < FLIGHT.boomSpeed * BOOM_REARM_RATIO) {
+  } else if (!s.boomArmed && postSpeed < FLIGHT.boomSpeed * FLIGHT.boomRearmRatio) {
     s.boomArmed = true;
   }
 }
@@ -228,9 +277,8 @@ function integrateAir(
   emit: (e: GameEvent) => void,
 ): void {
   if (hasMoveInput) {
-    const airBlend = 1 - Math.exp(-8 * dt);
-    s.vel.x += (wishVelX - s.vel.x) * airBlend;
-    s.vel.z += (wishVelZ - s.vel.z) * airBlend;
+    s.vel.x = MathUtils.damp(s.vel.x, wishVelX, PLAYER.airEase, dt);
+    s.vel.z = MathUtils.damp(s.vel.z, wishVelZ, PLAYER.airEase, dt);
   }
 
   s.pos.x += s.vel.x * dt;
@@ -238,22 +286,158 @@ function integrateAir(
   s.pos.y += s.vel.y * dt - 0.5 * PLAYER.gravity * dt * dt;
   s.vel.y -= PLAYER.gravity * dt;
 
-  const ground = groundHeightAt(w, s.pos.x, s.pos.z, s.pos.y, prevFootY);
-  if (s.pos.y <= ground && s.vel.y <= 0) {
-    const downSpeed = -s.vel.y;
-    s.pos.y = ground;
-    s.vel.y = 0;
-    s.mode = 'ground';
-    s.wallTime = 0;
-    emit({
-      type: 'land',
-      pos: s.pos.clone(),
-      strength: Math.min(1, downSpeed / PLAYER.jumpVel),
-    });
+  landIfGrounded(s, w, prevFootY, emit);
+  s.roll = MathUtils.damp(s.roll, 0, PLAYER.rollEase, dt);
+  resolveCollisions(w, s.pos, PLAYER.radius);
+}
+
+function integrateWallRun(
+  s: PlayerState,
+  w: World,
+  dt: number,
+  prevFootY: number,
+  emit: (e: GameEvent) => void,
+): void {
+  const wallGravity = PLAYER.gravity * PLAYER.wallRunGravityScale;
+  s.pos.x += s.vel.x * dt;
+  s.pos.z += s.vel.z * dt;
+  s.pos.y += s.vel.y * dt - 0.5 * wallGravity * dt * dt;
+  s.vel.y -= wallGravity * dt;
+
+  s.roll = MathUtils.damp(
+    s.roll,
+    s.wallSide * PLAYER.wallRunRoll,
+    PLAYER.wallRunRollEase,
+    dt,
+  );
+  landIfGrounded(s, w, prevFootY, emit);
+  resolveCollisions(w, s.pos, PLAYER.radius);
+}
+
+function updateGround(
+  s: PlayerState,
+  jump: boolean,
+  planar: PlanarMove,
+  w: World,
+  dt: number,
+  prevFootY: number,
+  emit: (e: GameEvent) => void,
+): void {
+  s.vel.x = planar.wishVelX;
+  s.vel.z = planar.wishVelZ;
+
+  if (jump) {
+    s.vel.y = PLAYER.jumpVel;
+    s.mode = 'air';
+    integrateAir(
+      s,
+      w,
+      dt,
+      prevFootY,
+      planar.wishVelX,
+      planar.wishVelZ,
+      planar.hasInput,
+      emit,
+    );
+    return;
   }
 
-  s.roll = easeToward(s.roll, 0, 12, dt);
+  s.vel.y = 0;
+  s.pos.x += s.vel.x * dt;
+  s.pos.z += s.vel.z * dt;
+
+  const ground = groundHeightAt(w, s.pos.x, s.pos.z, s.pos.y, prevFootY);
+  if (s.pos.y > ground + 0.05) {
+    s.mode = 'air';
+  } else {
+    s.pos.y = ground;
+  }
+
+  s.roll = MathUtils.damp(s.roll, 0, PLAYER.rollEase, dt);
   resolveCollisions(w, s.pos, PLAYER.radius);
+}
+
+function updateWallRun(
+  s: PlayerState,
+  i: Intent,
+  planar: PlanarMove,
+  w: World,
+  dt: number,
+  prevFootY: number,
+  emit: (e: GameEvent) => void,
+): void {
+  const wall = nearestWall(w, s.pos, PLAYER.wallRunReach);
+
+  if (i.jump) {
+    const normalX = wall ? wall.normal.x : -planar.rightX * s.wallSide;
+    const normalZ = wall ? wall.normal.z : -planar.rightZ * s.wallSide;
+    s.vel.x += normalX * PLAYER.walkSpeed;
+    s.vel.z += normalZ * PLAYER.walkSpeed;
+    s.vel.y = PLAYER.jumpVel;
+    s.mode = 'air';
+    s.wallSide = 0;
+    s.wallTime = 0;
+    integrateAir(s, w, dt, prevFootY, planar.wishVelX, planar.wishVelZ, false, emit);
+    return;
+  }
+
+  s.wallTime += dt;
+  const horizSpeed = Math.hypot(s.vel.x, s.vel.z);
+  if (
+    !i.sprint ||
+    !wall ||
+    s.wallTime >= PLAYER.wallRunMaxTime ||
+    horizSpeed < PLAYER.wallRunMinSpeed * 0.5
+  ) {
+    s.mode = 'air';
+    s.wallSide = 0;
+    integrateAir(
+      s,
+      w,
+      dt,
+      prevFootY,
+      planar.wishVelX,
+      planar.wishVelZ,
+      planar.hasInput,
+      emit,
+    );
+    return;
+  }
+
+  if (planar.hasInput) {
+    const intoWall = planar.wishVelX * wall.normal.x + planar.wishVelZ * wall.normal.z;
+    const clampedInto = Math.min(0, intoWall);
+    s.vel.x = planar.wishVelX - wall.normal.x * clampedInto;
+    s.vel.z = planar.wishVelZ - wall.normal.z * clampedInto;
+  }
+
+  integrateWallRun(s, w, dt, prevFootY, emit);
+}
+
+function updateAir(
+  s: PlayerState,
+  i: Intent,
+  planar: PlanarMove,
+  w: World,
+  dt: number,
+  prevFootY: number,
+  emit: (e: GameEvent) => void,
+): void {
+  if (tryEnterWallRun(s, i, w, planar.rightX, planar.rightZ)) {
+    integrateWallRun(s, w, dt, prevFootY, emit);
+    return;
+  }
+
+  integrateAir(
+    s,
+    w,
+    dt,
+    prevFootY,
+    planar.wishVelX,
+    planar.wishVelZ,
+    planar.hasInput,
+    emit,
+  );
 }
 
 export function updatePlayer(
@@ -268,10 +452,8 @@ export function updatePlayer(
 
   const prevFootY = s.pos.y;
   const move = normalizeMove(i.move);
-  const hasMoveInput = move.x !== 0 || move.z !== 0;
-
   let jump = i.jump;
-  // D-10: doubleTap toggles flight only outside wallrun (wall-jump wins in wallrun).
+
   if (i.doubleTap && s.mode !== 'wallrun') {
     if (s.mode === 'flying') {
       const ground = groundHeightAt(w, s.pos.x, s.pos.z, s.pos.y, prevFootY);
@@ -285,8 +467,6 @@ export function updatePlayer(
       s.wallTime = 0;
       s.vel.y = Math.max(s.vel.y, PLAYER.jumpVel);
       emit({ type: 'launch', pos: s.pos.clone(), strength: 1 });
-      updateFlying(s, i, w, dt, prevFootY, move, emit);
-      return;
     }
   }
 
@@ -295,121 +475,22 @@ export function updatePlayer(
     return;
   }
 
-  s.fov = easeToward(s.fov, CAMERA.fov, 8, dt);
-  if (s.vel.length() < FLIGHT.boomSpeed * BOOM_REARM_RATIO) {
+  s.fov = MathUtils.damp(s.fov, CAMERA.fov, CAMERA.fovEase, dt);
+  const planar = computePlanarMove(s.yaw, move, i.sprint);
+
+  switch (s.mode) {
+    case 'ground':
+      updateGround(s, jump, planar, w, dt, prevFootY, emit);
+      break;
+    case 'wallrun':
+      updateWallRun(s, i, planar, w, dt, prevFootY, emit);
+      break;
+    case 'air':
+      updateAir(s, i, planar, w, dt, prevFootY, emit);
+      break;
+  }
+
+  if (s.vel.length() < FLIGHT.boomSpeed * FLIGHT.boomRearmRatio) {
     s.boomArmed = true;
   }
-
-  const forwardX = -Math.sin(s.yaw);
-  const forwardZ = -Math.cos(s.yaw);
-  const rightX = Math.cos(s.yaw);
-  const rightZ = -Math.sin(s.yaw);
-  const moveSpeed = i.sprint ? PLAYER.sprintSpeed : PLAYER.walkSpeed;
-  const wishVelX = (forwardX * move.z + rightX * move.x) * moveSpeed;
-  const wishVelZ = (forwardZ * move.z + rightZ * move.x) * moveSpeed;
-
-  if (s.mode === 'ground') {
-    s.vel.x = wishVelX;
-    s.vel.z = wishVelZ;
-
-    if (jump) {
-      s.vel.y = PLAYER.jumpVel;
-      s.mode = 'air';
-      integrateAir(s, w, dt, prevFootY, wishVelX, wishVelZ, hasMoveInput, emit);
-      return;
-    }
-
-    s.vel.y = 0;
-    s.pos.x += s.vel.x * dt;
-    s.pos.z += s.vel.z * dt;
-
-    const ground = groundHeightAt(w, s.pos.x, s.pos.z, s.pos.y, prevFootY);
-    if (s.pos.y > ground + 0.05) {
-      s.mode = 'air';
-    } else {
-      s.pos.y = ground;
-    }
-
-    s.roll = easeToward(s.roll, 0, 12, dt);
-    resolveCollisions(w, s.pos, PLAYER.radius);
-    return;
-  }
-
-  if (s.mode === 'wallrun') {
-    const wall = nearestWall(w, s.pos, PLAYER.wallRunReach);
-
-    if (i.jump) {
-      const normalX = wall ? wall.normal.x : -rightX * s.wallSide;
-      const normalZ = wall ? wall.normal.z : -rightZ * s.wallSide;
-      s.vel.x += normalX * PLAYER.walkSpeed;
-      s.vel.z += normalZ * PLAYER.walkSpeed;
-      s.vel.y = PLAYER.jumpVel;
-      s.mode = 'air';
-      s.wallSide = 0;
-      s.wallTime = 0;
-      integrateAir(s, w, dt, prevFootY, wishVelX, wishVelZ, false, emit);
-      return;
-    }
-
-    s.wallTime += dt;
-    const horizSpeed = Math.hypot(s.vel.x, s.vel.z);
-    if (
-      !i.sprint ||
-      !wall ||
-      s.wallTime >= PLAYER.wallRunMaxTime ||
-      horizSpeed < PLAYER.wallRunMinSpeed * 0.5
-    ) {
-      s.mode = 'air';
-      s.wallSide = 0;
-      integrateAir(s, w, dt, prevFootY, wishVelX, wishVelZ, hasMoveInput, emit);
-      return;
-    }
-
-    if (hasMoveInput) {
-      const intoWall = wishVelX * wall.normal.x + wishVelZ * wall.normal.z;
-      const clampedInto = Math.min(0, intoWall);
-      s.vel.x = wishVelX - wall.normal.x * clampedInto;
-      s.vel.z = wishVelZ - wall.normal.z * clampedInto;
-    }
-
-    const wallGravity = PLAYER.gravity * PLAYER.wallRunGravityScale;
-    s.pos.x += s.vel.x * dt;
-    s.pos.z += s.vel.z * dt;
-    s.pos.y += s.vel.y * dt - 0.5 * wallGravity * dt * dt;
-    s.vel.y -= wallGravity * dt;
-
-    s.roll = easeToward(s.roll, s.wallSide * PLAYER.wallRunRoll, 14, dt);
-
-    const ground = groundHeightAt(w, s.pos.x, s.pos.z, s.pos.y, prevFootY);
-    if (s.pos.y <= ground && s.vel.y <= 0) {
-      const downSpeed = -s.vel.y;
-      s.pos.y = ground;
-      s.vel.y = 0;
-      s.mode = 'ground';
-      s.wallSide = 0;
-      s.wallTime = 0;
-      emit({
-        type: 'land',
-        pos: s.pos.clone(),
-        strength: Math.min(1, downSpeed / PLAYER.jumpVel),
-      });
-    }
-
-    resolveCollisions(w, s.pos, PLAYER.radius);
-    return;
-  }
-
-  // s.mode === 'air'
-  if (tryEnterWallRun(s, i, w, rightX, rightZ)) {
-    const wallGravity = PLAYER.gravity * PLAYER.wallRunGravityScale;
-    s.pos.x += s.vel.x * dt;
-    s.pos.z += s.vel.z * dt;
-    s.pos.y += s.vel.y * dt - 0.5 * wallGravity * dt * dt;
-    s.vel.y -= wallGravity * dt;
-    s.roll = easeToward(s.roll, s.wallSide * PLAYER.wallRunRoll, 14, dt);
-    resolveCollisions(w, s.pos, PLAYER.radius);
-    return;
-  }
-
-  integrateAir(s, w, dt, prevFootY, wishVelX, wishVelZ, hasMoveInput, emit);
 }

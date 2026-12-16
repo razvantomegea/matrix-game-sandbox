@@ -27,8 +27,6 @@ const BOOM_START_SCALE = 2;
 const BOOM_END_SCALE = 8;
 const BOOM_BASE_AHEAD = 2;
 const CONE_AXIS = new Vector3(0, 1, 0);
-const IMPACT_SHAKE = 0.9;
-const LAND_SHAKE = 0.15;
 
 interface Timed {
   mesh: Mesh | Points;
@@ -164,16 +162,16 @@ export function createFxSystem(options: FxOptions): FxSystem {
         break;
       case 'boom':
         spawnBoomCone(e.pos, e.dir);
-        shakeAmplitude = Math.max(shakeAmplitude, FX.launchShake * 0.5);
+        shakeAmplitude = Math.max(shakeAmplitude, FX.boomShake);
         break;
       case 'impact':
         spawnDecal(e.pos, e.strength);
         spawnRing(e.pos, 14 * e.strength);
         spawnDust(e.pos);
-        shakeAmplitude = Math.max(shakeAmplitude, IMPACT_SHAKE * e.strength);
+        shakeAmplitude = Math.max(shakeAmplitude, FX.impactShake * e.strength);
         break;
       case 'land':
-        shakeAmplitude = Math.max(shakeAmplitude, LAND_SHAKE * e.strength);
+        shakeAmplitude = Math.max(shakeAmplitude, FX.landShake * e.strength);
         break;
       default: {
         const exhaustive: never = e;
