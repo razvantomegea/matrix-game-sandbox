@@ -11,7 +11,7 @@ import {
   type Scene,
   type Vector3,
 } from 'three';
-import { mulberry32 } from './city';
+import { mulberry32 } from './city-layout';
 import { CITY, FOG, RAIN } from './config';
 
 export interface Atmosphere {

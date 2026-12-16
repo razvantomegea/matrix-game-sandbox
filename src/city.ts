@@ -21,6 +21,7 @@ import {
   createBrowserCanvas,
   get2dContext,
 } from './canvas';
+import { generateCityLayout, mulberry32, type TransformSpec } from './city-layout';
 import type { Box } from './collision';
 import { CITY } from './config';
 
@@ -28,16 +29,6 @@ export interface CityBuildResult {
   group: Group;
   boxes: Box[];
   buildingMeshCount: number;
-}
-
-export function mulberry32(seed: number): () => number {
-  let state = seed >>> 0;
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let t = Math.imul(state ^ (state >>> 15), 1 | state);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
 }
 
 function makeTiledTexture(
@@ -139,10 +130,11 @@ function createAsphaltTextures(
     rCtx.fillRect(px - radius, py - radius, radius * 2, radius * 2);
   }
 
-  const span = CITY.blocksX * 2;
+  const repeatX = CITY.blocksX * 2;
+  const repeatZ = CITY.blocksZ * 2;
   return {
-    map: makeTiledTexture(colorCanvas, span, span, true),
-    roughnessMap: makeTiledTexture(roughCanvas, span, span, false),
+    map: makeTiledTexture(colorCanvas, repeatX, repeatZ, true),
+    roughnessMap: makeTiledTexture(roughCanvas, repeatX, repeatZ, false),
   };
 }
 
@@ -170,17 +162,6 @@ function createConcreteTexture(
   }
 
   return makeTiledTexture(canvas, 2, 4, true);
-}
-
-interface TransformSpec {
-  x: number;
-  y: number;
-  z: number;
-  sx: number;
-  sy: number;
-  sz: number;
-  rotY?: number;
-  colorHex?: number;
 }
 
 function populateInstanced(mesh: InstancedMesh, specs: TransformSpec[]): InstancedMesh {
@@ -216,194 +197,17 @@ export function buildCity(
   makeCanvas: CanvasFactory = createBrowserCanvas,
 ): CityBuildResult {
   const rng = mulberry32(CITY.seed);
+  const layout = generateCityLayout(rng);
   const group = new Group();
-  const boxes: Box[] = [];
-
-  const archetypes: [TransformSpec[], TransformSpec[], TransformSpec[]] = [[], [], []];
-  const hvacs: TransformSpec[] = [];
-  const waterTowers: TransformSpec[] = [];
-  const antennas: TransformSpec[] = [];
-  const lampPoles: TransformSpec[] = [];
-  const lampHeads: TransformSpec[] = [];
-  const neonSigns: TransformSpec[] = [];
-
-  const pitch = CITY.blockSize + CITY.streetWidth;
-  const halfBlocksX = CITY.blocksX / 2;
-  const halfBlocksZ = CITY.blocksZ / 2;
-
-  for (let bx = 0; bx < CITY.blocksX; bx += 1) {
-    const blockMinX = (bx - halfBlocksX) * pitch + CITY.streetWidth / 2;
-    for (let bz = 0; bz < CITY.blocksZ; bz += 1) {
-      const blockMinZ = (bz - halfBlocksZ) * pitch + CITY.streetWidth / 2;
-
-      // Streetlamps on two corners per block
-      lampPoles.push(
-        { x: blockMinX - 1.5, y: 0, z: blockMinZ - 1.5, sx: 1, sy: 1, sz: 1 },
-        {
-          x: blockMinX + CITY.blockSize + 1.5,
-          y: 0,
-          z: blockMinZ + CITY.blockSize + 1.5,
-          sx: 1,
-          sy: 1,
-          sz: 1,
-        },
-      );
-      lampHeads.push(
-        { x: blockMinX - 1.5, y: 7.2, z: blockMinZ - 1.5, sx: 1, sy: 1, sz: 1 },
-        {
-          x: blockMinX + CITY.blockSize + 1.5,
-          y: 7.2,
-          z: blockMinZ + CITY.blockSize + 1.5,
-          sx: 1,
-          sy: 1,
-          sz: 1,
-        },
-      );
-
-      const distFromCenter = Math.hypot(bx - halfBlocksX + 0.5, bz - halfBlocksZ + 0.5);
-      const downtownBoost = Math.max(0.25, 1 - distFromCenter / (CITY.blocksX * 0.65));
-
-      const layoutRoll = rng();
-      const lots: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }> = [];
-
-      if (layoutRoll < 0.25) {
-        const inset = 2 + rng() * 4;
-        lots.push({
-          minX: blockMinX + inset,
-          maxX: blockMinX + CITY.blockSize - inset,
-          minZ: blockMinZ + inset,
-          maxZ: blockMinZ + CITY.blockSize - inset,
-        });
-      } else if (layoutRoll < 0.55) {
-        const midX = blockMinX + CITY.blockSize / 2;
-        lots.push(
-          {
-            minX: blockMinX + 2,
-            maxX: midX - 2,
-            minZ: blockMinZ + 3,
-            maxZ: blockMinZ + CITY.blockSize - 3,
-          },
-          {
-            minX: midX + 2,
-            maxX: blockMinX + CITY.blockSize - 2,
-            minZ: blockMinZ + 3,
-            maxZ: blockMinZ + CITY.blockSize - 3,
-          },
-        );
-      } else {
-        const midX = blockMinX + CITY.blockSize / 2;
-        const midZ = blockMinZ + CITY.blockSize / 2;
-        lots.push(
-          { minX: blockMinX + 2, maxX: midX - 2, minZ: blockMinZ + 2, maxZ: midZ - 2 },
-          {
-            minX: midX + 2,
-            maxX: blockMinX + CITY.blockSize - 2,
-            minZ: blockMinZ + 2,
-            maxZ: midZ - 2,
-          },
-          {
-            minX: blockMinX + 2,
-            maxX: midX - 2,
-            minZ: midZ + 2,
-            maxZ: blockMinZ + CITY.blockSize - 2,
-          },
-          {
-            minX: midX + 2,
-            maxX: blockMinX + CITY.blockSize - 2,
-            minZ: midZ + 2,
-            maxZ: blockMinZ + CITY.blockSize - 2,
-          },
-        );
-      }
-
-      for (const lot of lots) {
-        const rawW = lot.maxX - lot.minX - rng() * 4;
-        const rawD = lot.maxZ - lot.minZ - rng() * 4;
-        const w = Math.max(CITY.minFootprint, rawW);
-        const d = Math.max(CITY.minFootprint, rawD);
-        const cx = (lot.minX + lot.maxX) / 2;
-        const cz = (lot.minZ + lot.maxZ) / 2;
-
-        const heightFactor = rng() ** 1.35 * (0.45 + 0.55 * downtownBoost);
-        const h = Math.round(
-          CITY.minH + Math.min(1, heightFactor) * (CITY.maxH - CITY.minH),
-        );
-
-        const box: Box = {
-          minX: cx - w / 2,
-          maxX: cx + w / 2,
-          minZ: cz - d / 2,
-          maxZ: cz + d / 2,
-          height: h,
-        };
-        boxes.push(box);
-
-        const archetypeIdx: 0 | 1 | 2 = h > 155 ? 0 : h > 85 ? 1 : 2;
-        archetypes[archetypeIdx].push({
-          x: cx,
-          y: 0,
-          z: cz,
-          sx: w,
-          sy: h,
-          sz: d,
-        });
-
-        // Rooftop props
-        hvacs.push({
-          x: cx + (rng() - 0.5) * (w * 0.45),
-          y: h,
-          z: cz + (rng() - 0.5) * (d * 0.45),
-          sx: 2.8 + rng() * 2.2,
-          sy: 1.6 + rng() * 1.1,
-          sz: 2.4 + rng() * 2.0,
-        });
-
-        if (archetypeIdx === 2 && rng() < 0.45) {
-          waterTowers.push({
-            x: cx - w * 0.22,
-            y: h,
-            z: cz - d * 0.22,
-            sx: 1,
-            sy: 1,
-            sz: 1,
-          });
-        }
-
-        if (h > 130 && rng() < 0.55) {
-          antennas.push({
-            x: cx,
-            y: h,
-            z: cz,
-            sx: 1,
-            sy: 14 + rng() * 16,
-            sz: 1,
-          });
-        }
-
-        if (rng() < 0.14) {
-          const signColors = [0x39ff88, 0x7affc6, 0x1ee69f];
-          const chosen = signColors[Math.floor(rng() * signColors.length)] ?? 0x39ff88;
-          neonSigns.push({
-            x: box.minX - 0.12,
-            y: Math.min(h - 10, 14 + rng() * 18),
-            z: cz,
-            sx: 0.15,
-            sy: 7 + rng() * 6,
-            sz: 2.4,
-            colorHex: chosen,
-          });
-        }
-      }
-    }
-  }
 
   const windowsTex = createWindowsTextures(makeCanvas, rng);
   const asphaltTex = createAsphaltTextures(makeCanvas, rng);
   const concreteTex = createConcreteTexture(makeCanvas, rng);
 
-  // Wet asphalt ground plane
-  const citySpan = pitch * (CITY.blocksX + 4);
-  const groundGeom = new PlaneGeometry(citySpan, citySpan);
+  const pitch = CITY.blockSize + CITY.streetWidth;
+  const citySpanX = pitch * (CITY.blocksX + 4);
+  const citySpanZ = pitch * (CITY.blocksZ + 4);
+  const groundGeom = new PlaneGeometry(citySpanX, citySpanZ);
   groundGeom.rotateX(-Math.PI / 2);
   const groundMat = new MeshStandardMaterial({
     map: asphaltTex.map,
@@ -416,7 +220,6 @@ export function buildCity(
   groundMesh.receiveShadow = true;
   group.add(groundMesh);
 
-  // Unit box shifted so y=0 is the base
   const unitBox = new BoxGeometry(1, 1, 1);
   unitBox.translate(0, 0.5, 0);
 
@@ -456,7 +259,7 @@ export function buildCity(
 
   let buildingMeshCount = 0;
   for (let a = 0; a < 3; a += 1) {
-    const specs = archetypes[a];
+    const specs = layout.archetypes[a];
     const mat = buildingMaterials[a];
     if (!specs || !mat || specs.length === 0) continue;
     const instanced = new InstancedMesh(unitBox, mat, specs.length);
@@ -475,63 +278,63 @@ export function buildCity(
     metalness: 0.3,
   });
 
-  if (hvacs.length > 0) {
+  if (layout.hvacs.length > 0) {
     const hvacMesh = populateInstanced(
-      new InstancedMesh(unitBox, propMat, hvacs.length),
-      hvacs,
+      new InstancedMesh(unitBox, propMat, layout.hvacs.length),
+      layout.hvacs,
     );
     hvacMesh.castShadow = true;
     hvacMesh.receiveShadow = true;
     group.add(hvacMesh);
   }
 
-  if (waterTowers.length > 0) {
+  if (layout.waterTowers.length > 0) {
     const towerGeom = new CylinderGeometry(1.4, 1.55, 3.2, 10);
     towerGeom.translate(0, 2.0, 0);
     const towerMesh = populateInstanced(
-      new InstancedMesh(towerGeom, propMat, waterTowers.length),
-      waterTowers,
+      new InstancedMesh(towerGeom, propMat, layout.waterTowers.length),
+      layout.waterTowers,
     );
     towerMesh.castShadow = true;
     group.add(towerMesh);
   }
 
-  if (antennas.length > 0) {
+  if (layout.antennas.length > 0) {
     const antennaGeom = new CylinderGeometry(0.06, 0.22, 1, 6);
     antennaGeom.translate(0, 0.5, 0);
     const antennaMesh = populateInstanced(
-      new InstancedMesh(antennaGeom, propMat, antennas.length),
-      antennas,
+      new InstancedMesh(antennaGeom, propMat, layout.antennas.length),
+      layout.antennas,
     );
     group.add(antennaMesh);
   }
 
-  if (lampPoles.length > 0) {
+  if (layout.lampPoles.length > 0) {
     const poleGeom = new CylinderGeometry(0.08, 0.12, 7.2, 6);
     poleGeom.translate(0, 3.6, 0);
     const poleMesh = populateInstanced(
-      new InstancedMesh(poleGeom, propMat, lampPoles.length),
-      lampPoles,
+      new InstancedMesh(poleGeom, propMat, layout.lampPoles.length),
+      layout.lampPoles,
     );
     group.add(poleMesh);
 
     const headGeom = new BoxGeometry(0.7, 0.2, 0.35);
     const headMat = new MeshBasicMaterial({ color: 0xbaffd8 });
     const headMesh = populateInstanced(
-      new InstancedMesh(headGeom, headMat, lampHeads.length),
-      lampHeads,
+      new InstancedMesh(headGeom, headMat, layout.lampHeads.length),
+      layout.lampHeads,
     );
     group.add(headMesh);
   }
 
-  if (neonSigns.length > 0) {
+  if (layout.neonSigns.length > 0) {
     const signMat = new MeshBasicMaterial({ color: 0xffffff });
     const signMesh = populateInstanced(
-      new InstancedMesh(unitBox, signMat, neonSigns.length),
-      neonSigns,
+      new InstancedMesh(unitBox, signMat, layout.neonSigns.length),
+      layout.neonSigns,
     );
     group.add(signMesh);
   }
 
-  return { group, boxes, buildingMeshCount };
+  return { group, boxes: layout.boxes, buildingMeshCount };
 }

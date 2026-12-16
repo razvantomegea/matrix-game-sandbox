@@ -3,36 +3,59 @@ import { describe, expect, it } from 'vitest';
 import type { CanvasFactory } from './canvas';
 import { fakeCanvasFactory } from './canvas.fake';
 import { buildCity } from './city';
+import { generateCityLayout, mulberry32 } from './city-layout';
 import { CITY } from './config';
 
-describe('buildCity', () => {
-  it('generates deterministic boxes with footprint >= CITY.minFootprint and <= 3 building InstancedMeshes (R-02, T1)', () => {
-    const cityA = buildCity(fakeCanvasFactory);
-    const cityB = buildCity(fakeCanvasFactory);
+describe('generateCityLayout', () => {
+  it('generates deterministic boxes with footprint >= CITY.minFootprint and a clear spawn without a canvas', () => {
+    const layoutA = generateCityLayout(mulberry32(CITY.seed));
+    const layoutB = generateCityLayout(mulberry32(CITY.seed));
 
-    expect(cityA.boxes.length).toBeGreaterThan(CITY.blocksX * CITY.blocksZ);
-    expect(cityA.boxes).toEqual(cityB.boxes);
+    expect(layoutA.boxes).toHaveLength(1079);
+    expect(layoutA.boxes).toEqual(layoutB.boxes);
+    expect(layoutA.boxes[0]).toEqual({
+      minX: -787.5531775802374,
+      maxX: -762.4468224197626,
+      minZ: -785.1123004923575,
+      maxZ: -734.8876995076425,
+      height: 72,
+    });
+    expect(layoutA.boxes[layoutA.boxes.length - 1]).toEqual({
+      minX: 762.1343722627498,
+      maxX: 787.8656277372502,
+      minZ: 734.7229472184554,
+      maxZ: 785.2770527815446,
+      height: 83,
+    });
 
-    for (const box of cityA.boxes) {
+    for (const box of layoutA.boxes) {
       expect(box.maxX - box.minX).toBeGreaterThanOrEqual(CITY.minFootprint);
       expect(box.maxZ - box.minZ).toBeGreaterThanOrEqual(CITY.minFootprint);
       expect(box.height).toBeGreaterThanOrEqual(CITY.minH);
       expect(box.height).toBeLessThanOrEqual(CITY.maxH);
     }
 
-    // Spawn intersection (0, 0) stays clear of buildings
-    const overlapsOrigin = cityA.boxes.some(
+    const overlapsOrigin = layoutA.boxes.some(
       (b) => b.minX <= 2 && b.maxX >= -2 && b.minZ <= 2 && b.maxZ >= -2,
     );
     expect(overlapsOrigin).toBe(false);
+  });
+});
 
-    const buildingMeshes = cityA.group.children.filter(
+describe('buildCity', () => {
+  it('builds at most 3 building InstancedMeshes matching the generated layout', () => {
+    const layout = generateCityLayout(mulberry32(CITY.seed));
+    const city = buildCity(fakeCanvasFactory);
+
+    expect(city.boxes).toEqual(layout.boxes);
+
+    const buildingMeshes = city.group.children.filter(
       (child): child is InstancedMesh =>
         child instanceof InstancedMesh && child.userData.role === 'building',
     );
     expect(buildingMeshes.length).toBeGreaterThan(0);
     expect(buildingMeshes.length).toBeLessThanOrEqual(3);
-    expect(cityA.buildingMeshCount).toBe(buildingMeshes.length);
+    expect(city.buildingMeshCount).toBe(buildingMeshes.length);
   });
 
   it('throws at startup when the 2D canvas context is unavailable', () => {
