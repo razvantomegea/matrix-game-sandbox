@@ -1,6 +1,6 @@
 # Phase 1 review fixes
 
-Baseline: working tree of 2026-12-16 on `main`, before its first commit (record the SHA here once it exists) · Level: L2 · Status: READY, awaiting acceptance
+Baseline: `db72491` (code baseline `462fbe1`) on `main`, 2026-12-16 · Level: L2 · Status: **ACCEPTED** (engineer-accepted 2026-12-16)
 
 Fixes the findings of the 2026-12-16 review. Where this plan and [the Phase 1 plan](2026-12-16-matrix-phase1.md) differ, this one wins. Finding IDs appear in brackets so the follow-up review can trace them.
 
