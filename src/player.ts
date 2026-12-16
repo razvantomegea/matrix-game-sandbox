@@ -155,14 +155,29 @@ function updateFlying(
     }
   }
 
-  if (s.boomArmed && speed >= FLIGHT.boomSpeed) {
-    s.boomArmed = false;
-    emit({ type: 'boom', pos: s.pos.clone(), strength: 1 });
-  } else if (!s.boomArmed && speed < FLIGHT.boomSpeed * BOOM_REARM_RATIO) {
-    s.boomArmed = true;
+  const beforeX = s.pos.x;
+  const beforeZ = s.pos.z;
+  resolveCollisions(w, s.pos, PLAYER.radius);
+  const pushX = s.pos.x - beforeX;
+  const pushZ = s.pos.z - beforeZ;
+  const pushLen = Math.hypot(pushX, pushZ);
+  if (pushLen > 0) {
+    const normalX = pushX / pushLen;
+    const normalZ = pushZ / pushLen;
+    const intoWall = s.vel.x * normalX + s.vel.z * normalZ;
+    if (intoWall < 0) {
+      s.vel.x -= normalX * intoWall;
+      s.vel.z -= normalZ * intoWall;
+    }
   }
 
-  resolveCollisions(w, s.pos, PLAYER.radius);
+  const postSpeed = s.vel.length();
+  if (s.boomArmed && postSpeed >= FLIGHT.boomSpeed) {
+    s.boomArmed = false;
+    emit({ type: 'boom', pos: s.pos.clone(), strength: 1 });
+  } else if (!s.boomArmed && postSpeed < FLIGHT.boomSpeed * BOOM_REARM_RATIO) {
+    s.boomArmed = true;
+  }
 }
 
 function tryEnterWallRun(
@@ -266,7 +281,6 @@ export function updatePlayer(
       s.wallSide = 0;
       s.wallTime = 0;
       s.vel.y = Math.max(s.vel.y, PLAYER.jumpVel);
-      s.boomArmed = true;
       emit({ type: 'launch', pos: s.pos.clone(), strength: 1 });
       updateFlying(s, i, w, dt, prevFootY, move, emit);
       return;

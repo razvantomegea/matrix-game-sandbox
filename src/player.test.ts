@@ -290,4 +290,69 @@ describe('updatePlayer', () => {
     expect(peakRoll).toBeGreaterThanOrEqual(0.49);
     expect(peakRoll).toBeLessThanOrEqual(0.5);
   });
+
+  it('stops velocity into walls in flight without firing boom, preserves sideways speed, and keeps boom disarmed across high-speed relaunch', () => {
+    const northWall = { minX: -20, maxX: 20, minZ: -22, maxZ: -2, height: 100 };
+    const wallWorld = buildWorld([northWall], 40);
+
+    const pinned = createPlayerState(new Vector3(0, 30, -2 + PLAYER.radius + 0.1));
+    pinned.mode = 'flying';
+    const pinnedEvents: GameEvent[] = [];
+    for (let step = 0; step < 120; step += 1) {
+      updatePlayer(
+        pinned,
+        idleIntent({ move: { x: 0, z: 1 }, sprint: true }),
+        wallWorld,
+        LOOP.fixedDt,
+        (e) => pinnedEvents.push(e),
+      );
+    }
+    expect(pinnedEvents.filter((e) => e.type === 'boom')).toHaveLength(0);
+    expect(Math.max(0, -pinned.vel.z)).toBeLessThan(0.01);
+
+    const angledSpeed = FLIGHT.speed * Math.SQRT1_2;
+    const angled = createPlayerState(new Vector3(0, 30, -2 + PLAYER.radius + 0.05));
+    angled.mode = 'flying';
+    angled.yaw = -Math.PI / 4;
+    angled.vel.set(angledSpeed, 0, -angledSpeed);
+    updatePlayer(
+      angled,
+      idleIntent({ move: { x: 0, z: 1 } }),
+      wallWorld,
+      LOOP.fixedDt,
+      () => {},
+    );
+    expect(angled.vel.z).toBeCloseTo(0, 5);
+    expect(angled.vel.x).toBeCloseTo(angledSpeed, 5);
+
+    const openWorld = buildWorld([], 40);
+    const flyer = createPlayerState(new Vector3(0, 100, 0));
+    flyer.mode = 'flying';
+    const flightEvents: GameEvent[] = [];
+    while (flyer.vel.length() < 216) {
+      updatePlayer(
+        flyer,
+        idleIntent({ move: { x: 0, z: 1 }, sprint: true }),
+        openWorld,
+        LOOP.fixedDt,
+        (e) => flightEvents.push(e),
+      );
+    }
+    expect(flightEvents.filter((e) => e.type === 'boom')).toHaveLength(1);
+
+    updatePlayer(flyer, idleIntent({ doubleTap: true }), openWorld, LOOP.fixedDt, (e) =>
+      flightEvents.push(e),
+    );
+    expect(flyer.mode).toBe('air');
+
+    updatePlayer(
+      flyer,
+      idleIntent({ doubleTap: true, move: { x: 0, z: 1 }, sprint: true }),
+      openWorld,
+      LOOP.fixedDt,
+      (e) => flightEvents.push(e),
+    );
+    expect(flyer.mode).toBe('flying');
+    expect(flightEvents.filter((e) => e.type === 'boom')).toHaveLength(1);
+  });
 });
