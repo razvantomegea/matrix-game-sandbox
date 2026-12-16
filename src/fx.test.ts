@@ -1,4 +1,4 @@
-import { Scene, Vector3 } from 'three';
+import { Mesh, Scene, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import type { Canvas2DContextLike, CanvasFactory } from './city';
 import { FX } from './config';
@@ -35,7 +35,44 @@ describe('createFxSystem', () => {
     expect(fx.getDecalCount()).toBe(FX.maxDecals);
     expect(fx.getShakeOffset().length()).toBeGreaterThan(0);
 
-    fx.update(0.7, 0.7);
+    fx.update(0.7, 0.7, new Vector3());
     expect(fx.getDecalCount()).toBe(FX.maxDecals);
+  });
+
+  it('orients the boom cone along dir and centres it ahead of a moving eyePos', () => {
+    const dirs = [new Vector3(0, 0, -1), new Vector3(1, 1, -1).normalize()];
+
+    for (const dir of dirs) {
+      const scene = new Scene();
+      const fx = createFxSystem({ scene, makeCanvas: stubCanvasFactory });
+
+      fx.onEvent({
+        type: 'boom',
+        pos: new Vector3(0, 10, 0),
+        strength: 1,
+        dir: dir.clone(),
+      });
+
+      const cone = scene.children[0];
+      expect(cone).toBeInstanceOf(Mesh);
+
+      const eye1 = new Vector3(10, 20, -30);
+      fx.update(0.2, 0.2, eye1);
+      const axis1 = new Vector3(0, 1, 0).applyQuaternion((cone as Mesh).quaternion);
+      expect(axis1.x).toBeCloseTo(dir.x, 5);
+      expect(axis1.y).toBeCloseTo(dir.y, 5);
+      expect(axis1.z).toBeCloseTo(dir.z, 5);
+      expect((cone as Mesh).scale.x).toBeCloseTo(3.5, 5);
+      const expected1 = eye1.clone().addScaledVector(dir, 5.5);
+      expect((cone as Mesh).position.distanceTo(expected1)).toBeLessThan(1e-5);
+
+      const eye2 = new Vector3(25, 35, -60);
+      fx.update(0.2, 0.2, eye2);
+      const axis2 = new Vector3(0, 1, 0).applyQuaternion((cone as Mesh).quaternion);
+      expect(axis2.distanceTo(dir)).toBeLessThan(1e-5);
+      expect((cone as Mesh).scale.x).toBeCloseTo(5, 5);
+      const expected2 = eye2.clone().addScaledVector(dir, 7);
+      expect((cone as Mesh).position.distanceTo(expected2)).toBeLessThan(1e-5);
+    }
   });
 });

@@ -129,7 +129,10 @@ describe('updatePlayer', () => {
       );
     }
     expect(s.vel.length()).toBeGreaterThan(FLIGHT.boomSpeed);
-    expect(events.filter((e) => e.type === 'boom')).toHaveLength(1);
+    const booms = events.filter((e) => e.type === 'boom');
+    expect(booms).toHaveLength(1);
+    expect(booms[0]?.dir.length()).toBeCloseTo(1, 5);
+    expect(booms[0]?.dir.z).toBeLessThan(0);
     expect(s.roll).toBeLessThan(0);
 
     // Drop below boomSpeed but above 0.8 * boomSpeed (135 m/s) -> does NOT re-arm

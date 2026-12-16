@@ -23,6 +23,10 @@ const SHAKE_DECAY_PER_SEC = 2.5;
 const DUST_COUNT = 60;
 const DUST_SECONDS = 1.0;
 const BOOM_SECONDS = 0.8;
+const BOOM_START_SCALE = 2;
+const BOOM_END_SCALE = 8;
+const BOOM_BASE_AHEAD = 2;
+const CONE_AXIS = new Vector3(0, 1, 0);
 const IMPACT_SHAKE = 0.9;
 const LAND_SHAKE = 0.15;
 
@@ -30,11 +34,12 @@ interface Timed {
   mesh: Mesh | Points;
   age: number;
   duration: number;
+  coneDir?: Vector3;
 }
 
 export interface FxSystem {
   onEvent(e: GameEvent): void;
-  update(worldDt: number, realDt: number): void;
+  update(worldDt: number, realDt: number, eyePos: Vector3): void;
   getShakeOffset(): Vector3;
   getDecalCount(): number;
 }
@@ -113,7 +118,8 @@ export function createFxSystem(options: FxOptions): FxSystem {
     timed.push({ mesh: points, age: 0, duration: DUST_SECONDS });
   }
 
-  function spawnBoomCone(pos: Vector3): void {
+  function spawnBoomCone(pos: Vector3, dir: Vector3): void {
+    const unitDir = dir.clone().normalize();
     const material = new MeshBasicMaterial({
       color: 0xc7ffe0,
       transparent: true,
@@ -122,10 +128,11 @@ export function createFxSystem(options: FxOptions): FxSystem {
       blending: AdditiveBlending,
     });
     const mesh = new Mesh(coneGeometry, material);
-    mesh.position.copy(pos);
-    mesh.userData.scale = 40;
+    mesh.quaternion.setFromUnitVectors(CONE_AXIS, unitDir);
+    mesh.scale.setScalar(BOOM_START_SCALE);
+    mesh.position.copy(pos).addScaledVector(unitDir, BOOM_START_SCALE + BOOM_BASE_AHEAD);
     scene.add(mesh);
-    timed.push({ mesh, age: 0, duration: BOOM_SECONDS });
+    timed.push({ mesh, age: 0, duration: BOOM_SECONDS, coneDir: unitDir });
   }
 
   function spawnDecal(pos: Vector3, strength: number): void {
@@ -156,7 +163,7 @@ export function createFxSystem(options: FxOptions): FxSystem {
         shakeAmplitude = Math.max(shakeAmplitude, FX.launchShake * e.strength);
         break;
       case 'boom':
-        spawnBoomCone(e.pos);
+        spawnBoomCone(e.pos, e.dir);
         shakeAmplitude = Math.max(shakeAmplitude, FX.launchShake * 0.5);
         break;
       case 'impact':
@@ -168,19 +175,27 @@ export function createFxSystem(options: FxOptions): FxSystem {
       case 'land':
         shakeAmplitude = Math.max(shakeAmplitude, LAND_SHAKE * e.strength);
         break;
-      default:
-        break;
+      default: {
+        const exhaustive: never = e;
+        throw new Error(`Unhandled event: ${String(exhaustive)}`);
+      }
     }
   }
 
-  function update(worldDt: number, realDt: number): void {
+  function update(worldDt: number, realDt: number, eyePos: Vector3): void {
     for (let i = timed.length - 1; i >= 0; i -= 1) {
       const item = timed[i];
       if (!item) continue;
       item.age += worldDt;
       const t = Math.min(1, item.age / item.duration);
-      const baseScale = (item.mesh.userData.scale as number | undefined) ?? 1;
-      if (item.mesh instanceof Mesh) {
+      if (item.coneDir) {
+        const s = BOOM_START_SCALE + (BOOM_END_SCALE - BOOM_START_SCALE) * t;
+        item.mesh.scale.setScalar(s);
+        item.mesh.position
+          .copy(eyePos)
+          .addScaledVector(item.coneDir, s + BOOM_BASE_AHEAD);
+      } else if (item.mesh instanceof Mesh) {
+        const baseScale = (item.mesh.userData.scale as number | undefined) ?? 1;
         item.mesh.scale.setScalar(Math.max(0.01, baseScale * t));
       } else {
         item.mesh.scale.setScalar(1 + t * 12);

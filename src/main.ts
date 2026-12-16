@@ -140,6 +140,7 @@ function main(): void {
 
   const frameTimes: number[] = [];
   const interpolatedPos = new Vector3();
+  const eyePos = new Vector3();
   let lastMs = performance.now();
 
   function frame(nowMs: number): void {
@@ -151,21 +152,26 @@ function main(): void {
       tick(timeScale, realDt);
       loop.advance(realDt);
       elapsed += realDt;
-      const worldDt = realDt * timeScale.world;
-      atmosphere.update(state.pos, worldDt);
-      fx.update(worldDt, realDt);
     }
 
     const alpha = loop.alpha;
     interpolatedPos.lerpVectors(previous.pos, state.pos, alpha);
-    const shake = fx.getShakeOffset();
     const bob =
       state.mode === 'flying' ? flightBobOffset(elapsed, state.vel.length()) : 0;
-    camera.position.set(
-      interpolatedPos.x + shake.x,
-      interpolatedPos.y + PLAYER.eyeHeight + bob + shake.y,
-      interpolatedPos.z + shake.z,
+    eyePos.set(
+      interpolatedPos.x,
+      interpolatedPos.y + PLAYER.eyeHeight + bob,
+      interpolatedPos.z,
     );
+
+    if (!paused) {
+      const worldDt = realDt * timeScale.world;
+      atmosphere.update(state.pos, worldDt);
+      fx.update(worldDt, realDt, eyePos);
+    }
+
+    const shake = fx.getShakeOffset();
+    camera.position.set(eyePos.x + shake.x, eyePos.y + shake.y, eyePos.z + shake.z);
     camera.rotation.set(
       lerpAngle(previous.pitch, state.pitch, alpha),
       lerpAngle(previous.yaw, state.yaw, alpha),

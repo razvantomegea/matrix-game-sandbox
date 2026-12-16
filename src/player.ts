@@ -28,11 +28,9 @@ export interface Intent {
   descend: boolean;
 }
 
-export interface GameEvent {
-  type: 'launch' | 'boom' | 'impact' | 'land';
-  pos: Vector3;
-  strength: number;
-}
+export type GameEvent =
+  | { type: 'launch' | 'impact' | 'land'; pos: Vector3; strength: number }
+  | { type: 'boom'; pos: Vector3; strength: number; dir: Vector3 };
 
 const MAX_PITCH = 1.55;
 const BOOM_REARM_RATIO = 0.8;
@@ -174,7 +172,12 @@ function updateFlying(
   const postSpeed = s.vel.length();
   if (s.boomArmed && postSpeed >= FLIGHT.boomSpeed) {
     s.boomArmed = false;
-    emit({ type: 'boom', pos: s.pos.clone(), strength: 1 });
+    emit({
+      type: 'boom',
+      pos: s.pos.clone(),
+      strength: 1,
+      dir: s.vel.clone().divideScalar(postSpeed),
+    });
   } else if (!s.boomArmed && postSpeed < FLIGHT.boomSpeed * BOOM_REARM_RATIO) {
     s.boomArmed = true;
   }
