@@ -119,12 +119,12 @@ function updateFlying(
   s.fov = easeToward(s.fov, targetFov, 6, dt);
 
   const yawRate = dt > 0 ? i.yawDelta / dt : 0;
-  const targetBank = MathUtils.clamp(
-    yawRate * BANK_GAIN,
+  const targetBank = yawRate * BANK_GAIN;
+  s.roll = MathUtils.clamp(
+    easeToward(s.roll, targetBank, 10, dt),
     -FLIGHT.maxBank,
     FLIGHT.maxBank,
   );
-  s.roll = easeToward(s.roll, targetBank, 10, dt);
 
   const ground = groundHeightAt(w, s.pos.x, s.pos.z, s.pos.y, prevFootY);
   if (s.pos.y <= ground) {

@@ -251,4 +251,43 @@ describe('updatePlayer', () => {
 
     expect(midAir.mode).toBe('air');
   });
+
+  it('banks consistently at 30, 60 and 120 FPS and clamps peak roll at maxBank', () => {
+    const world = buildWorld([], 40);
+
+    for (const stride of [1, 2, 4]) {
+      const s = createPlayerState(new Vector3(0, 100, 0));
+      s.mode = 'flying';
+      let sumLastSec = 0;
+
+      for (let step = 0; step < 240; step += 1) {
+        const yawDelta = step % stride === 0 ? 2 * LOOP.fixedDt * stride : 0;
+        updatePlayer(s, idleIntent({ yawDelta }), world, LOOP.fixedDt, () => {});
+        if (step >= 120) {
+          sumLastSec += s.roll;
+        }
+      }
+
+      const avgRoll = sumLastSec / 120;
+      expect(avgRoll).toBeGreaterThanOrEqual(0.28);
+      expect(avgRoll).toBeLessThanOrEqual(0.32);
+    }
+
+    const fastTurn = createPlayerState(new Vector3(0, 100, 0));
+    fastTurn.mode = 'flying';
+    let peakRoll = 0;
+    for (let step = 0; step < 240; step += 1) {
+      updatePlayer(
+        fastTurn,
+        idleIntent({ yawDelta: 4 * LOOP.fixedDt }),
+        world,
+        LOOP.fixedDt,
+        () => {},
+      );
+      peakRoll = Math.max(peakRoll, fastTurn.roll);
+    }
+
+    expect(peakRoll).toBeGreaterThanOrEqual(0.49);
+    expect(peakRoll).toBeLessThanOrEqual(0.5);
+  });
 });
