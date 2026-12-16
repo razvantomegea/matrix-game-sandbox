@@ -12,7 +12,7 @@ import { buildCity } from './city';
 import { buildWorld } from './collision';
 import { CAMERA, LOOP, PLAYER } from './config';
 import { createFxSystem, playBassDrop } from './fx';
-import { createHud, startDigitalRain } from './hud';
+import { createHud } from './hud';
 import { createInput } from './input';
 import { createLoop } from './loop';
 import {
@@ -26,7 +26,14 @@ import { createTimeScale, tick, toggle } from './timescale';
 
 const SUPERSONIC_VISUAL_SPEED = 80;
 const COLLISION_CELL = 40;
-const STATS_WINDOW = 120;
+const STATS_WINDOW_SEC = 60;
+const STATS_REFRESH_SEC = 1;
+const LOCK_REFUSED_MESSAGE = 'Pointer Lock was refused. Click JACK IN to try again.';
+
+interface FrameSample {
+  atSec: number;
+  dt: number;
+}
 
 function hasWebGL2(): boolean {
   return document.createElement('canvas').getContext('webgl2') !== null;
@@ -37,18 +44,15 @@ function lerpAngle(from: number, to: number, alpha: number): number {
 }
 
 function main(): void {
-  const startMessage = document.getElementById('start-message');
   const hud = createHud();
-  startDigitalRain(document.getElementById('rain-canvas') as HTMLCanvasElement);
+  hud.showStartScreen(true);
 
   if (!hasWebGL2()) {
     const jackIn = document.getElementById('jack-in');
     if (jackIn) {
       jackIn.hidden = true;
     }
-    if (startMessage) {
-      startMessage.textContent = 'WebGL2 is required';
-    }
+    hud.showMessage('WebGL2 is required');
     return;
   }
 
@@ -114,22 +118,38 @@ function main(): void {
     LOOP.maxFrameSec,
   );
 
+  const frameSamples: FrameSample[] = [];
+  let statsClockSec = 0;
+  let statsRefreshAccSec = 0;
+
+  function resetStats(): void {
+    frameSamples.length = 0;
+    statsClockSec = 0;
+    statsRefreshAccSec = 0;
+    hud.setStats('');
+  }
+
   document.getElementById('jack-in')?.addEventListener('click', () => {
     audio ??= new AudioContext();
     void audio.resume();
-    void canvas.requestPointerLock();
+    Promise.resolve(canvas.requestPointerLock()).catch(() => {
+      hud.showMessage(LOCK_REFUSED_MESSAGE);
+    });
   });
 
   document.addEventListener('pointerlockchange', () => {
     const locked = document.pointerLockElement === canvas;
     paused = !locked;
     hud.showStartScreen(!locked);
-    if (!locked) {
+    if (locked) {
+      hud.showMessage('');
+      resetStats();
+    } else {
       input.resetHeld();
     }
   });
   document.addEventListener('pointerlockerror', () => {
-    hud.showMessage('Pointer Lock was refused. Click JACK IN to try again.');
+    hud.showMessage(LOCK_REFUSED_MESSAGE);
   });
 
   window.addEventListener('resize', () => {
@@ -138,20 +158,20 @@ function main(): void {
     camera.updateProjectionMatrix();
   });
 
-  const frameTimes: number[] = [];
   const interpolatedPos = new Vector3();
   const eyePos = new Vector3();
   let lastMs = performance.now();
 
   function frame(nowMs: number): void {
     requestAnimationFrame(frame);
-    const realDt = (nowMs - lastMs) / 1000;
+    const rawDt = Math.max(0, (nowMs - lastMs) / 1000);
     lastMs = nowMs;
+    const dt = Math.min(rawDt, LOOP.maxFrameSec);
 
     if (!paused) {
-      tick(timeScale, realDt);
-      loop.advance(realDt);
-      elapsed += realDt;
+      tick(timeScale, dt);
+      loop.advance(dt);
+      elapsed += dt;
     }
 
     const alpha = loop.alpha;
@@ -165,9 +185,9 @@ function main(): void {
     );
 
     if (!paused) {
-      const worldDt = realDt * timeScale.world;
+      const worldDt = dt * timeScale.world;
       atmosphere.update(state.pos, worldDt);
-      fx.update(worldDt, realDt, eyePos);
+      fx.update(worldDt, dt, eyePos);
     }
 
     const shake = fx.getShakeOffset();
@@ -193,20 +213,29 @@ function main(): void {
 
     renderer.render(scene, camera);
 
-    if (import.meta.env.DEV) {
-      frameTimes.push(realDt);
-      if (frameTimes.length > STATS_WINDOW) {
-        frameTimes.shift();
+    if (import.meta.env.DEV && !paused && rawDt > 0) {
+      statsClockSec += rawDt;
+      statsRefreshAccSec += rawDt;
+      frameSamples.push({ atSec: statsClockSec, dt: rawDt });
+      const cutoff = statsClockSec - STATS_WINDOW_SEC;
+      while (frameSamples[0] && frameSamples[0].atSec < cutoff) {
+        frameSamples.shift();
       }
-      const sorted = [...frameTimes].sort((a, b) => a - b);
-      const median = sorted[Math.floor(sorted.length / 2)] ?? realDt;
-      hud.setStats(
-        `${(1 / median).toFixed(0)} FPS (median) · ${city.buildingMeshCount} building meshes · ${renderer.info.render.calls} calls`,
-      );
+      if (statsRefreshAccSec >= STATS_REFRESH_SEC) {
+        statsRefreshAccSec = 0;
+        const sorted = frameSamples.map((s) => s.dt).sort((a, b) => a - b);
+        const mid = Math.floor(sorted.length / 2);
+        const median =
+          sorted.length % 2 === 1
+            ? (sorted[mid] ?? rawDt)
+            : ((sorted[mid - 1] ?? rawDt) + (sorted[mid] ?? rawDt)) / 2;
+        hud.setStats(
+          `${(1 / median).toFixed(0)} FPS (median) · ${city.buildingMeshCount} building meshes · ${renderer.info.render.calls} calls`,
+        );
+      }
     }
   }
 
-  hud.showStartScreen(true);
   requestAnimationFrame(frame);
 }
 

@@ -16,13 +16,16 @@ function requireElement<T extends HTMLElement>(id: string): T {
   return element as T;
 }
 
-export function startDigitalRain(canvas: HTMLCanvasElement): void {
+function createDigitalRain(canvas: HTMLCanvasElement): {
+  setRunning(running: boolean): void;
+} {
   const ctx = canvas.getContext('2d');
   if (!ctx) {
-    return;
+    return { setRunning() {} };
   }
   const fontSize = 16;
   let drops: number[] = [];
+  let frameId: number | null = null;
 
   const resize = (): void => {
     canvas.width = window.innerWidth;
@@ -44,9 +47,19 @@ export function startDigitalRain(canvas: HTMLCanvasElement): void {
       ctx.fillText(glyph, i * fontSize, y * fontSize);
       drops[i] = y * fontSize > canvas.height && Math.random() > 0.975 ? 0 : y + 1;
     }
-    requestAnimationFrame(draw);
+    frameId = requestAnimationFrame(draw);
   };
-  draw();
+
+  return {
+    setRunning(running) {
+      if (running && frameId === null) {
+        draw();
+      } else if (!running && frameId !== null) {
+        cancelAnimationFrame(frameId);
+        frameId = null;
+      }
+    },
+  };
 }
 
 export function createHud(): Hud {
@@ -58,6 +71,8 @@ export function createHud(): Hud {
   const hud = requireElement<HTMLElement>('hud');
   const message = requireElement<HTMLElement>('start-message');
   const stats = requireElement<HTMLOutputElement>('stats');
+  const rainCanvas = requireElement<HTMLCanvasElement>('rain-canvas');
+  const rain = createDigitalRain(rainCanvas);
   const speedCtx = speedLines.getContext('2d');
 
   const resizeSpeedLines = (): void => {
@@ -110,12 +125,13 @@ export function createHud(): Hud {
     showStartScreen(visible) {
       startScreen.hidden = !visible;
       hud.hidden = visible;
+      rain.setRunning(visible);
     },
     showMessage(text) {
       message.textContent = text;
     },
     setStats(text) {
-      stats.hidden = false;
+      stats.hidden = text.length === 0;
       stats.textContent = text;
     },
   };
