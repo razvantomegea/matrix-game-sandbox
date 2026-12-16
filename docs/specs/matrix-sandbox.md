@@ -1,6 +1,6 @@
 # Matrix Sandbox — specification (Phase 1)
 
-Durable behavior doc. Decision record: [ADR 0001](../adr/0001-architecture.md). Dependencies as locked in `pnpm-lock.yaml` (three 0.186.1, @types/three 0.186.0, vite 8.3.4, typescript 7.0.2, vitest 5.0.3, biome 2.6.10).
+Durable behavior doc. Decision record: [ADR 0001](../adr/0001-architecture.md). Dependencies as locked in `pnpm-lock.yaml` (three 0.186.1, @types/three 0.186.0, vite 8.3.4, typescript 7.0.2, vitest 5.0.3, biome 2.6.10, @playwright/test 1.64.0).
 
 **Behavioral home:** `src/player.ts` (`updatePlayer`, a pure movement state machine). `src/collision.ts` is the world query beneath it; `src/city-layout.ts` holds pure deterministic layout generation; `src/config.ts` holds gameplay tuning (purely visual constants stay beside their use); `src/main.ts` wires input → loop → timescale → player → fx/rain → render.
 
@@ -121,7 +121,8 @@ Strength values: `launch = 1`, `boom = 1` (`dir` = unit velocity at crossing), `
 - **WebGL2 only:** WebGPU would duplicate custom shaders.
 - **Own AABB grid collision:** avoids Rapier WASM until ragdolls.
 - **Following shadow camera (200 m, 2048):** trades distant shadows for NF-01 frame budget.
-- **Headless gameplay & layout tests:** `player`, `collision`, `loop`, `timescale`, `input`, and `city-layout` run in Vitest without WebGL or DOM canvas.
+- **Headless gameplay & layout tests:** `player`, `collision`, `loop`, `timescale`, `input`, and `city-layout` run in Vitest (`vitest run src`) without WebGL or DOM canvas, keeping `pnpm check` fast.
+- **Browser smoke tests:** `e2e/smoke.spec.ts` runs Playwright Chromium (SwiftShader WebGL2) against the built `dist/` bundle (`vite preview`) via `pnpm test:e2e` and `pnpm prerelease`, verifying WebGL2 boot (zero `pageerror` / `console.error`, zero external network requests), the no-WebGL2 fallback, and the Pointer Lock refusal message.
 - **Wall-jump priority & flight exit consumption:** wall-jump wins in `wallrun` and clears double-tap history; double-tap flight exit consumes `jump`.
 - **Post-ease bank clamp:** clamping `roll` after damping toward unclamped `yawRate * bankGain` keeps bank angle independent of render FPS.
 - **Flying-only wall velocity projection & persistent `boomArmed`:** prevents wall-pinned sonic booms and relaunch double-booms without altering `air→wallrun` approaches.
@@ -130,4 +131,4 @@ Strength values: `launch = 1`, `boom = 1` (`dir` = unit velocity at crossing), `
 
 ## Known limits
 
-Whole-frame draw-call count is displayed in dev stats rather than asserted in unit tests; only building `InstancedMesh` count (≤ 3) is asserted automatically. Rendering, audio, Pointer Lock interaction, and the 60 s NF-01 FPS median require manual browser verification on target hardware.
+Whole-frame draw-call count is displayed in dev stats rather than asserted in unit tests; only building `InstancedMesh` count (≤ 3) is asserted automatically. Automated browser smoke tests (`e2e/smoke.spec.ts`) verify WebGL2 boot, zero external requests, no-WebGL2 fallback, and Pointer Lock refusal UI, while visual fidelity, real Pointer Lock gameplay, audio playback, and the 60 s NF-01 FPS median require manual browser verification on target hardware.

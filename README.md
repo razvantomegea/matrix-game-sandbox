@@ -6,9 +6,11 @@ First-person, rainy, procedurally generated night-time Manhattan. Phase 1: movem
 
 ```sh
 pnpm install
-pnpm dev     # Vite dev server (stats overlay shows median FPS)
-pnpm check   # tsc --noEmit && biome check . && vitest run --passWithNoTests
+pnpm dev         # Vite dev server (stats overlay shows median FPS)
+pnpm check       # tsc --noEmit && biome check . && vitest run src --passWithNoTests
 pnpm build
+pnpm test:e2e    # Playwright smoke tests against built dist/ (requires chromium)
+pnpm prerelease  # pnpm check && pnpm build && pnpm test:e2e
 ```
 
 ## Controls
