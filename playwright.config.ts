@@ -27,6 +27,5 @@ export default defineConfig({
   webServer: {
     command: `pnpm exec vite preview --host 127.0.0.1 --port ${PREVIEW_PORT} --strictPort`,
     url: BASE_URL,
-    reuseExistingServer: !process.env.CI,
   },
 });

@@ -17,10 +17,8 @@ test('boots with WebGL2, zero console/page errors, and no external requests', as
   page.on('request', (req) => {
     const url = req.url();
     if (
-      baseURL &&
-      !url.startsWith(baseURL) &&
-      !url.startsWith('data:') &&
-      !url.startsWith('blob:')
+      !baseURL ||
+      (!url.startsWith(baseURL) && !url.startsWith('data:') && !url.startsWith('blob:'))
     ) {
       externalRequests.push(url);
     }
@@ -70,6 +68,7 @@ test('shows fallback message when WebGL2 is unavailable', async ({ page }) => {
         return null;
       }
       return Reflect.apply(original, this, [type, ...args]);
+      // Invariant: 'webgl2' may return null; all other context IDs forward unchanged.
     } as typeof original;
   });
 
