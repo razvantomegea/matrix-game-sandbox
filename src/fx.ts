@@ -24,27 +24,39 @@ import { FX } from './config';
 import type { GameEvent } from './player';
 
 const RING_SECONDS = 0.6;
+const RING_OPACITY = 0.9;
 const SHAKE_DECAY_PER_SEC = 2.5;
 const DUST_COUNT = 60;
 const DUST_SECONDS = 1.0;
+const DUST_OPACITY = 0.8;
+const DUST_END_SCALE = 13;
 const BOOM_SECONDS = 0.8;
+const BOOM_OPACITY = 0.6;
 const BOOM_START_SCALE = 2;
 const BOOM_END_SCALE = 8;
 const BOOM_BASE_AHEAD = 2;
 const CONE_AXIS = new Vector3(0, 1, 0);
 
-interface Timed {
-  mesh: Mesh | Points;
+interface TimedEffect {
+  object: Mesh | Points;
+  material: MeshBasicMaterial | PointsMaterial;
+  opacity: number;
+  fromScale: number;
+  toScale: number;
   age: number;
   duration: number;
   coneDir?: Vector3;
+}
+
+interface DecalEntry {
+  mesh: Mesh;
+  material: MeshBasicMaterial;
 }
 
 export interface FxSystem {
   onEvent(e: GameEvent): void;
   update(worldDt: number, realDt: number, eyePos: Vector3): void;
   getShakeOffset(): Vector3;
-  getDecalCount(): number;
 }
 
 export interface FxOptions {
@@ -72,10 +84,21 @@ function createCraterTexture(makeCanvas: CanvasFactory): CanvasTexture<CanvasLik
   return new CanvasTexture(canvas);
 }
 
+function createDustGeometry(): BufferGeometry {
+  const positions: number[] = [];
+  for (let i = 0; i < DUST_COUNT; i += 1) {
+    const angle = (i / DUST_COUNT) * Math.PI * 2;
+    positions.push(Math.cos(angle) * 0.3, 0, Math.sin(angle) * 0.3);
+  }
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
+  return geometry;
+}
+
 export function createFxSystem(options: FxOptions): FxSystem {
   const { scene, makeCanvas = createBrowserCanvas } = options;
-  const timed: Timed[] = [];
-  const decals: Mesh[] = [];
+  const timed: TimedEffect[] = [];
+  const decals: DecalEntry[] = [];
   let shakeAmplitude = 0;
 
   const craterTexture = createCraterTexture(makeCanvas);
@@ -84,39 +107,48 @@ export function createFxSystem(options: FxOptions): FxSystem {
   const ringGeometry = new TorusGeometry(1, 0.08, 8, 48);
   ringGeometry.rotateX(Math.PI / 2);
   const coneGeometry = new ConeGeometry(1, 2, 24, 1, true);
+  const dustGeometry = createDustGeometry();
 
   function spawnRing(pos: Vector3, scale: number): void {
     const material = new MeshBasicMaterial({
       color: 0x7dffc0,
       transparent: true,
-      opacity: 0.9,
+      opacity: RING_OPACITY,
       blending: AdditiveBlending,
     });
     const mesh = new Mesh(ringGeometry, material);
     mesh.position.copy(pos);
-    mesh.userData.scale = scale;
     scene.add(mesh);
-    timed.push({ mesh, age: 0, duration: RING_SECONDS });
+    timed.push({
+      object: mesh,
+      material,
+      opacity: RING_OPACITY,
+      fromScale: 0,
+      toScale: scale,
+      age: 0,
+      duration: RING_SECONDS,
+    });
   }
 
   function spawnDust(pos: Vector3): void {
-    const positions: number[] = [];
-    for (let i = 0; i < DUST_COUNT; i += 1) {
-      const angle = (i / DUST_COUNT) * Math.PI * 2;
-      positions.push(Math.cos(angle) * 0.3, 0, Math.sin(angle) * 0.3);
-    }
-    const geometry = new BufferGeometry();
-    geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
     const material = new PointsMaterial({
       color: 0x9fffd0,
       size: 0.35,
       transparent: true,
-      opacity: 0.8,
+      opacity: DUST_OPACITY,
     });
-    const points = new Points(geometry, material);
+    const points = new Points(dustGeometry, material);
     points.position.copy(pos);
     scene.add(points);
-    timed.push({ mesh: points, age: 0, duration: DUST_SECONDS });
+    timed.push({
+      object: points,
+      material,
+      opacity: DUST_OPACITY,
+      fromScale: 1,
+      toScale: DUST_END_SCALE,
+      age: 0,
+      duration: DUST_SECONDS,
+    });
   }
 
   function spawnBoomCone(pos: Vector3, dir: Vector3): void {
@@ -124,7 +156,7 @@ export function createFxSystem(options: FxOptions): FxSystem {
     const material = new MeshBasicMaterial({
       color: 0xc7ffe0,
       transparent: true,
-      opacity: 0.6,
+      opacity: BOOM_OPACITY,
       side: DoubleSide,
       blending: AdditiveBlending,
     });
@@ -133,7 +165,16 @@ export function createFxSystem(options: FxOptions): FxSystem {
     mesh.scale.setScalar(BOOM_START_SCALE);
     mesh.position.copy(pos).addScaledVector(unitDir, BOOM_START_SCALE + BOOM_BASE_AHEAD);
     scene.add(mesh);
-    timed.push({ mesh, age: 0, duration: BOOM_SECONDS, coneDir: unitDir });
+    timed.push({
+      object: mesh,
+      material,
+      opacity: BOOM_OPACITY,
+      fromScale: BOOM_START_SCALE,
+      toScale: BOOM_END_SCALE,
+      age: 0,
+      duration: BOOM_SECONDS,
+      coneDir: unitDir,
+    });
   }
 
   function spawnDecal(pos: Vector3, strength: number): void {
@@ -146,12 +187,12 @@ export function createFxSystem(options: FxOptions): FxSystem {
     mesh.position.set(pos.x, pos.y + 0.03, pos.z);
     mesh.scale.setScalar(6 + strength * 4);
     scene.add(mesh);
-    decals.push(mesh);
+    decals.push({ mesh, material });
     while (decals.length > FX.maxDecals) {
       const oldest = decals.shift();
       if (oldest) {
-        scene.remove(oldest);
-        (oldest.material as MeshBasicMaterial).dispose();
+        scene.remove(oldest.mesh);
+        oldest.material.dispose();
       }
     }
   }
@@ -189,23 +230,17 @@ export function createFxSystem(options: FxOptions): FxSystem {
       if (!item) continue;
       item.age += worldDt;
       const t = Math.min(1, item.age / item.duration);
+      const scale = Math.max(0.01, item.fromScale + (item.toScale - item.fromScale) * t);
+      item.object.scale.setScalar(scale);
       if (item.coneDir) {
-        const s = BOOM_START_SCALE + (BOOM_END_SCALE - BOOM_START_SCALE) * t;
-        item.mesh.scale.setScalar(s);
-        item.mesh.position
+        item.object.position
           .copy(eyePos)
-          .addScaledVector(item.coneDir, s + BOOM_BASE_AHEAD);
-      } else if (item.mesh instanceof Mesh) {
-        const baseScale = (item.mesh.userData.scale as number | undefined) ?? 1;
-        item.mesh.scale.setScalar(Math.max(0.01, baseScale * t));
-      } else {
-        item.mesh.scale.setScalar(1 + t * 12);
+          .addScaledVector(item.coneDir, scale + BOOM_BASE_AHEAD);
       }
-      const material = item.mesh.material as MeshBasicMaterial | PointsMaterial;
-      material.opacity = 0.9 * (1 - t);
+      item.material.opacity = item.opacity * (1 - t);
       if (t >= 1) {
-        scene.remove(item.mesh);
-        material.dispose();
+        scene.remove(item.object);
+        item.material.dispose();
         timed.splice(i, 1);
       }
     }
@@ -227,7 +262,6 @@ export function createFxSystem(options: FxOptions): FxSystem {
     onEvent,
     update,
     getShakeOffset,
-    getDecalCount: () => decals.length,
   };
 }
 

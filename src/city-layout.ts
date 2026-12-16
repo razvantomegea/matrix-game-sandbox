@@ -1,6 +1,8 @@
 import type { Box } from './collision';
 import { CITY } from './config';
 
+export const LAMP_HEIGHT = 7.2;
+
 export interface TransformSpec {
   x: number;
   y: number;
@@ -65,10 +67,10 @@ export function generateCityLayout(rng: () => number): CityLayout {
         },
       );
       lampHeads.push(
-        { x: blockMinX - 1.5, y: 7.2, z: blockMinZ - 1.5, sx: 1, sy: 1, sz: 1 },
+        { x: blockMinX - 1.5, y: LAMP_HEIGHT, z: blockMinZ - 1.5, sx: 1, sy: 1, sz: 1 },
         {
           x: blockMinX + CITY.blockSize + 1.5,
-          y: 7.2,
+          y: LAMP_HEIGHT,
           z: blockMinZ + CITY.blockSize + 1.5,
           sx: 1,
           sy: 1,

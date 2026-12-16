@@ -15,13 +15,16 @@ import { mulberry32 } from './city-layout';
 import { CITY, FOG, RAIN } from './config';
 
 export interface Atmosphere {
-  moonLight: DirectionalLight;
-  rain: LineSegments;
   update(focusPos: Vector3, worldDt: number): void;
 }
 
+const MOON_OFFSET_X = 80;
+const MOON_OFFSET_Y = 180;
+const MOON_OFFSET_Z = 60;
 const RAIN_FALL_SPEED = 32;
 const RAIN_STREAK_LEN = 1.35;
+const RAIN_SLANT_X = 0.12;
+const RAIN_SLANT_Z = 0.08;
 
 export function createAtmosphere(scene: Scene): Atmosphere {
   scene.background = new Color(FOG.color);
@@ -31,7 +34,7 @@ export function createAtmosphere(scene: Scene): Atmosphere {
   scene.add(hemi);
 
   const moonLight = new DirectionalLight(0xb2ffd6, 1.85);
-  moonLight.position.set(80, 180, 60);
+  moonLight.position.set(MOON_OFFSET_X, MOON_OFFSET_Y, MOON_OFFSET_Z);
   moonLight.castShadow = true;
   moonLight.shadow.mapSize.set(2048, 2048);
   moonLight.shadow.camera.left = -100;
@@ -56,9 +59,9 @@ export function createAtmosphere(scene: Scene): Atmosphere {
     positions[base] = x;
     positions[base + 1] = y;
     positions[base + 2] = z;
-    positions[base + 3] = x + 0.12;
+    positions[base + 3] = x + RAIN_SLANT_X;
     positions[base + 4] = y - RAIN_STREAK_LEN;
-    positions[base + 5] = z + 0.08;
+    positions[base + 5] = z + RAIN_SLANT_Z;
   }
 
   const rainGeom = new BufferGeometry();
@@ -81,7 +84,11 @@ export function createAtmosphere(scene: Scene): Atmosphere {
     const snapX = Math.round(focusPos.x * 0.5) * 2;
     const snapZ = Math.round(focusPos.z * 0.5) * 2;
     moonLight.target.position.set(snapX, focusPos.y, snapZ);
-    moonLight.position.set(snapX + 80, focusPos.y + 180, snapZ + 60);
+    moonLight.position.set(
+      snapX + MOON_OFFSET_X,
+      focusPos.y + MOON_OFFSET_Y,
+      snapZ + MOON_OFFSET_Z,
+    );
     moonLight.target.updateMatrixWorld();
 
     const fall = RAIN_FALL_SPEED * worldDt;
@@ -120,13 +127,13 @@ export function createAtmosphere(scene: Scene): Atmosphere {
       positions[base] = x;
       positions[base + 1] = y;
       positions[base + 2] = z;
-      positions[base + 3] = x + 0.12;
+      positions[base + 3] = x + RAIN_SLANT_X;
       positions[base + 4] = y - RAIN_STREAK_LEN;
-      positions[base + 5] = z + 0.08;
+      positions[base + 5] = z + RAIN_SLANT_Z;
     }
 
     posAttr.needsUpdate = true;
   }
 
-  return { moonLight, rain, update };
+  return { update };
 }

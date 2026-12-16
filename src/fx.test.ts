@@ -1,4 +1,4 @@
-import { Mesh, Scene, Vector3 } from 'three';
+import { Mesh, Points, Scene, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import type { CanvasFactory } from './canvas';
 import { fakeCanvasFactory } from './canvas.fake';
@@ -18,11 +18,10 @@ describe('createFxSystem', () => {
       });
     }
 
-    expect(fx.getDecalCount()).toBe(FX.maxDecals);
     expect(fx.getShakeOffset().length()).toBeGreaterThan(0);
 
-    fx.update(0.7, 0.7, new Vector3());
-    expect(fx.getDecalCount()).toBe(FX.maxDecals);
+    fx.update(1.5, 1.5, new Vector3());
+    expect(scene.children).toHaveLength(FX.maxDecals);
   });
 
   it('orients the boom cone along dir and centres it ahead of a moving eyePos', () => {
@@ -40,25 +39,27 @@ describe('createFxSystem', () => {
       });
 
       const cone = scene.children[0];
-      expect(cone).toBeInstanceOf(Mesh);
+      if (!(cone instanceof Mesh)) {
+        throw new Error('Expected boom cone mesh');
+      }
 
       const eye1 = new Vector3(10, 20, -30);
       fx.update(0.2, 0.2, eye1);
-      const axis1 = new Vector3(0, 1, 0).applyQuaternion((cone as Mesh).quaternion);
+      const axis1 = new Vector3(0, 1, 0).applyQuaternion(cone.quaternion);
       expect(axis1.x).toBeCloseTo(dir.x, 5);
       expect(axis1.y).toBeCloseTo(dir.y, 5);
       expect(axis1.z).toBeCloseTo(dir.z, 5);
-      expect((cone as Mesh).scale.x).toBeCloseTo(3.5, 5);
+      expect(cone.scale.x).toBeCloseTo(3.5, 5);
       const expected1 = eye1.clone().addScaledVector(dir, 5.5);
-      expect((cone as Mesh).position.distanceTo(expected1)).toBeLessThan(1e-5);
+      expect(cone.position.distanceTo(expected1)).toBeLessThan(1e-5);
 
       const eye2 = new Vector3(25, 35, -60);
       fx.update(0.2, 0.2, eye2);
-      const axis2 = new Vector3(0, 1, 0).applyQuaternion((cone as Mesh).quaternion);
+      const axis2 = new Vector3(0, 1, 0).applyQuaternion(cone.quaternion);
       expect(axis2.distanceTo(dir)).toBeLessThan(1e-5);
-      expect((cone as Mesh).scale.x).toBeCloseTo(5, 5);
+      expect(cone.scale.x).toBeCloseTo(5, 5);
       const expected2 = eye2.clone().addScaledVector(dir, 7);
-      expect((cone as Mesh).position.distanceTo(expected2)).toBeLessThan(1e-5);
+      expect(cone.position.distanceTo(expected2)).toBeLessThan(1e-5);
     }
   });
 
@@ -71,5 +72,28 @@ describe('createFxSystem', () => {
     expect(() =>
       createFxSystem({ scene: new Scene(), makeCanvas: nullFactory }),
     ).toThrow();
+  });
+
+  it('shares one dust geometry across launches and leaves no objects in the scene after expiry', () => {
+    const scene = new Scene();
+    const fx = createFxSystem({ scene, makeCanvas: fakeCanvasFactory });
+
+    for (let i = 0; i < 20; i += 1) {
+      fx.onEvent({
+        type: 'launch',
+        pos: new Vector3(i, 0, 0),
+        strength: 1,
+      });
+    }
+
+    const dustBursts = scene.children.filter(
+      (child): child is Points => child instanceof Points,
+    );
+    expect(dustBursts).toHaveLength(20);
+    const geometries = new Set(dustBursts.map((burst) => burst.geometry));
+    expect(geometries.size).toBe(1);
+
+    fx.update(1.5, 1.5, new Vector3());
+    expect(scene.children).toHaveLength(0);
   });
 });

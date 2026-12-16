@@ -21,7 +21,12 @@ import {
   createBrowserCanvas,
   get2dContext,
 } from './canvas';
-import { generateCityLayout, mulberry32, type TransformSpec } from './city-layout';
+import {
+  generateCityLayout,
+  LAMP_HEIGHT,
+  mulberry32,
+  type TransformSpec,
+} from './city-layout';
 import type { Box } from './collision';
 import { CITY } from './config';
 
@@ -265,7 +270,6 @@ export function buildCity(
     const instanced = new InstancedMesh(unitBox, mat, specs.length);
     instanced.castShadow = true;
     instanced.receiveShadow = true;
-    instanced.userData.role = 'building';
     populateInstanced(instanced, specs);
     group.add(instanced);
     buildingMeshCount += 1;
@@ -310,8 +314,8 @@ export function buildCity(
   }
 
   if (layout.lampPoles.length > 0) {
-    const poleGeom = new CylinderGeometry(0.08, 0.12, 7.2, 6);
-    poleGeom.translate(0, 3.6, 0);
+    const poleGeom = new CylinderGeometry(0.08, 0.12, LAMP_HEIGHT, 6);
+    poleGeom.translate(0, LAMP_HEIGHT / 2, 0);
     const poleMesh = populateInstanced(
       new InstancedMesh(poleGeom, propMat, layout.lampPoles.length),
       layout.lampPoles,

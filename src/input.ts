@@ -25,7 +25,7 @@ export interface InputController {
   onMouseMove(e: MouseMoveLike): void;
   resetHeld(): void;
   consumeIntent(): Intent;
-  attach(win: Window, doc: Document): () => void;
+  attach(win: Window, doc: Document): void;
 }
 
 export function isDoubleTap(
@@ -130,31 +130,19 @@ export function createInput(options: InputOptions): InputController {
     return intent;
   }
 
-  function attach(win: Window, doc: Document): () => void {
-    const handleKeyDown = (e: KeyboardEvent): void => {
+  function attach(win: Window, doc: Document): void {
+    win.addEventListener('keydown', (e) => {
       onKeyDown(e, performance.now());
-    };
-    const handleKeyUp = (e: KeyboardEvent): void => {
+    });
+    win.addEventListener('keyup', (e) => {
       onKeyUp(e);
-    };
-    const handleMouseMove = (e: MouseEvent): void => {
+    });
+    doc.addEventListener('mousemove', (e) => {
       onMouseMove(e);
-    };
-    const handleBlur = (): void => {
+    });
+    win.addEventListener('blur', () => {
       resetHeld();
-    };
-
-    win.addEventListener('keydown', handleKeyDown);
-    win.addEventListener('keyup', handleKeyUp);
-    doc.addEventListener('mousemove', handleMouseMove);
-    win.addEventListener('blur', handleBlur);
-
-    return () => {
-      win.removeEventListener('keydown', handleKeyDown);
-      win.removeEventListener('keyup', handleKeyUp);
-      doc.removeEventListener('mousemove', handleMouseMove);
-      win.removeEventListener('blur', handleBlur);
-    };
+    });
   }
 
   return {

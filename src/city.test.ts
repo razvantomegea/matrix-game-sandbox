@@ -1,4 +1,4 @@
-import { InstancedMesh } from 'three';
+import { InstancedMesh, MeshStandardMaterial } from 'three';
 import { describe, expect, it } from 'vitest';
 import type { CanvasFactory } from './canvas';
 import { fakeCanvasFactory } from './canvas.fake';
@@ -51,7 +51,9 @@ describe('buildCity', () => {
 
     const buildingMeshes = city.group.children.filter(
       (child): child is InstancedMesh =>
-        child instanceof InstancedMesh && child.userData.role === 'building',
+        child instanceof InstancedMesh &&
+        child.material instanceof MeshStandardMaterial &&
+        child.material.emissiveMap !== null,
     );
     expect(buildingMeshes.length).toBeGreaterThan(0);
     expect(buildingMeshes.length).toBeLessThanOrEqual(3);
