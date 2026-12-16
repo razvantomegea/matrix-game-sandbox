@@ -1,3 +1,5 @@
+import { get2dContext } from './canvas';
+
 export interface Hud {
   setFocus(value: number): void;
   toggleControls(): void;
@@ -8,21 +10,21 @@ export interface Hud {
   setStats(text: string): void;
 }
 
-function requireElement<T extends HTMLElement>(id: string): T {
+export function requireElement<T extends Element>(
+  id: string,
+  elementClass: abstract new (...args: never[]) => T,
+): T {
   const element = document.getElementById(id);
-  if (!element) {
-    throw new Error(`Missing #${id} in index.html`);
+  if (!(element instanceof elementClass)) {
+    throw new Error(`Missing or invalid #${id} in index.html`);
   }
-  return element as T;
+  return element;
 }
 
 function createDigitalRain(canvas: HTMLCanvasElement): {
   setRunning(running: boolean): void;
 } {
-  const ctx = canvas.getContext('2d');
-  if (!ctx) {
-    return { setRunning() {} };
-  }
+  const ctx = get2dContext(canvas);
   const fontSize = 16;
   let drops: number[] = [];
   let frameId: number | null = null;
@@ -63,17 +65,17 @@ function createDigitalRain(canvas: HTMLCanvasElement): {
 }
 
 export function createHud(): Hud {
-  const focusBar = requireElement<HTMLProgressElement>('focus-bar');
-  const controls = requireElement<HTMLElement>('controls');
-  const vignette = requireElement<HTMLElement>('vignette');
-  const speedLines = requireElement<HTMLCanvasElement>('speed-lines');
-  const startScreen = requireElement<HTMLElement>('start-screen');
-  const hud = requireElement<HTMLElement>('hud');
-  const message = requireElement<HTMLElement>('start-message');
-  const stats = requireElement<HTMLOutputElement>('stats');
-  const rainCanvas = requireElement<HTMLCanvasElement>('rain-canvas');
+  const focusBar = requireElement('focus-bar', HTMLProgressElement);
+  const controls = requireElement('controls', HTMLElement);
+  const vignette = requireElement('vignette', HTMLElement);
+  const speedLines = requireElement('speed-lines', HTMLCanvasElement);
+  const startScreen = requireElement('start-screen', HTMLElement);
+  const hud = requireElement('hud', HTMLElement);
+  const message = requireElement('start-message', HTMLElement);
+  const stats = requireElement('stats', HTMLOutputElement);
+  const rainCanvas = requireElement('rain-canvas', HTMLCanvasElement);
   const rain = createDigitalRain(rainCanvas);
-  const speedCtx = speedLines.getContext('2d');
+  const speedCtx = get2dContext(speedLines);
 
   const resizeSpeedLines = (): void => {
     speedLines.width = window.innerWidth;
@@ -93,9 +95,6 @@ export function createHud(): Hud {
       vignette.style.opacity = String(opacity);
     },
     drawSpeedLines(intensity) {
-      if (!speedCtx) {
-        return;
-      }
       speedCtx.clearRect(0, 0, speedLines.width, speedLines.height);
       if (intensity <= 0.01) {
         return;

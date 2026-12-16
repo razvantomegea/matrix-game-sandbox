@@ -15,46 +15,20 @@ import {
   SRGBColorSpace,
   Vector3,
 } from 'three';
+import {
+  type CanvasFactory,
+  type CanvasLike,
+  createBrowserCanvas,
+  get2dContext,
+} from './canvas';
 import type { Box } from './collision';
 import { CITY } from './config';
-
-export interface GradientLike {
-  addColorStop(offset: number, color: string): void;
-}
-
-export interface Canvas2DContextLike {
-  fillStyle: string | GradientLike | CanvasPattern;
-  fillRect(x: number, y: number, w: number, h: number): void;
-  createRadialGradient(
-    x0: number,
-    y0: number,
-    r0: number,
-    x1: number,
-    y1: number,
-    r1: number,
-  ): GradientLike;
-}
-
-export interface CanvasLike {
-  width: number;
-  height: number;
-  getContext(contextId: '2d'): Canvas2DContextLike | null;
-}
-
-export type CanvasFactory = (size: number) => CanvasLike;
 
 export interface CityBuildResult {
   group: Group;
   boxes: Box[];
   buildingMeshCount: number;
 }
-
-const defaultCanvasFactory: CanvasFactory = (size: number) => {
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  return canvas;
-};
 
 export function mulberry32(seed: number): () => number {
   let state = seed >>> 0;
@@ -89,39 +63,37 @@ function createWindowsTextures(
   const size = 512;
   const colorCanvas = makeCanvas(size);
   const emissiveCanvas = makeCanvas(size);
-  const cCtx = colorCanvas.getContext('2d');
-  const eCtx = emissiveCanvas.getContext('2d');
+  const cCtx = get2dContext(colorCanvas);
+  const eCtx = get2dContext(emissiveCanvas);
 
-  if (cCtx && eCtx) {
-    cCtx.fillStyle = '#0b130e';
-    cCtx.fillRect(0, 0, size, size);
-    eCtx.fillStyle = '#000000';
-    eCtx.fillRect(0, 0, size, size);
+  cCtx.fillStyle = '#0b130e';
+  cCtx.fillRect(0, 0, size, size);
+  eCtx.fillStyle = '#000000';
+  eCtx.fillRect(0, 0, size, size);
 
-    const cols = 16;
-    const rows = 32;
-    const cellW = size / cols;
-    const cellH = size / rows;
+  const cols = 16;
+  const rows = 32;
+  const cellW = size / cols;
+  const cellH = size / rows;
 
-    for (let r = 0; r < rows; r += 1) {
-      const floorLitBias = rng() * 0.45;
-      for (let c = 0; c < cols; c += 1) {
-        const x = c * cellW + 3;
-        const y = r * cellH + 3;
-        const w = cellW - 6;
-        const h = cellH - 5;
-        const roll = rng();
+  for (let r = 0; r < rows; r += 1) {
+    const floorLitBias = rng() * 0.45;
+    for (let c = 0; c < cols; c += 1) {
+      const x = c * cellW + 3;
+      const y = r * cellH + 3;
+      const w = cellW - 6;
+      const h = cellH - 5;
+      const roll = rng();
 
-        if (roll < 0.16 + floorLitBias) {
-          const palette = roll < 0.08 ? '#c7ffe0' : roll < 0.24 ? '#69e89f' : '#2a6b46';
-          cCtx.fillStyle = palette;
-          cCtx.fillRect(x, y, w, h);
-          eCtx.fillStyle = palette;
-          eCtx.fillRect(x, y, w, h);
-        } else {
-          cCtx.fillStyle = '#101d15';
-          cCtx.fillRect(x, y, w, h);
-        }
+      if (roll < 0.16 + floorLitBias) {
+        const palette = roll < 0.08 ? '#c7ffe0' : roll < 0.24 ? '#69e89f' : '#2a6b46';
+        cCtx.fillStyle = palette;
+        cCtx.fillRect(x, y, w, h);
+        eCtx.fillStyle = palette;
+        eCtx.fillRect(x, y, w, h);
+      } else {
+        cCtx.fillStyle = '#101d15';
+        cCtx.fillRect(x, y, w, h);
       }
     }
   }
@@ -139,34 +111,32 @@ function createAsphaltTextures(
   const size = 512;
   const colorCanvas = makeCanvas(size);
   const roughCanvas = makeCanvas(size);
-  const cCtx = colorCanvas.getContext('2d');
-  const rCtx = roughCanvas.getContext('2d');
+  const cCtx = get2dContext(colorCanvas);
+  const rCtx = get2dContext(roughCanvas);
 
-  if (cCtx && rCtx) {
-    cCtx.fillStyle = '#0c100d';
-    cCtx.fillRect(0, 0, size, size);
-    rCtx.fillStyle = '#b4b4b4';
-    rCtx.fillRect(0, 0, size, size);
+  cCtx.fillStyle = '#0c100d';
+  cCtx.fillRect(0, 0, size, size);
+  rCtx.fillStyle = '#b4b4b4';
+  rCtx.fillRect(0, 0, size, size);
 
-    for (let i = 0; i < 900; i += 1) {
-      const x = Math.floor(rng() * size);
-      const y = Math.floor(rng() * size);
-      const shade = 10 + Math.floor(rng() * 18);
-      cCtx.fillStyle = `rgb(${shade}, ${shade + 4}, ${shade + 1})`;
-      cCtx.fillRect(x, y, 2, 2);
-    }
+  for (let i = 0; i < 900; i += 1) {
+    const x = Math.floor(rng() * size);
+    const y = Math.floor(rng() * size);
+    const shade = 10 + Math.floor(rng() * 18);
+    cCtx.fillStyle = `rgb(${shade}, ${shade + 4}, ${shade + 1})`;
+    cCtx.fillRect(x, y, 2, 2);
+  }
 
-    for (let p = 0; p < 22; p += 1) {
-      const px = rng() * size;
-      const py = rng() * size;
-      const radius = 28 + rng() * 68;
-      const grad = rCtx.createRadialGradient(px, py, radius * 0.1, px, py, radius);
-      grad.addColorStop(0, '#121212');
-      grad.addColorStop(0.65, '#2b2b2b');
-      grad.addColorStop(1, 'rgba(180,180,180,0)');
-      rCtx.fillStyle = grad;
-      rCtx.fillRect(px - radius, py - radius, radius * 2, radius * 2);
-    }
+  for (let p = 0; p < 22; p += 1) {
+    const px = rng() * size;
+    const py = rng() * size;
+    const radius = 28 + rng() * 68;
+    const grad = rCtx.createRadialGradient(px, py, radius * 0.1, px, py, radius);
+    grad.addColorStop(0, '#121212');
+    grad.addColorStop(0.65, '#2b2b2b');
+    grad.addColorStop(1, 'rgba(180,180,180,0)');
+    rCtx.fillStyle = grad;
+    rCtx.fillRect(px - radius, py - radius, radius * 2, radius * 2);
   }
 
   const span = CITY.blocksX * 2;
@@ -182,23 +152,21 @@ function createConcreteTexture(
 ): CanvasTexture<CanvasLike> {
   const size = 512;
   const canvas = makeCanvas(size);
-  const ctx = canvas.getContext('2d');
+  const ctx = get2dContext(canvas);
 
-  if (ctx) {
-    ctx.fillStyle = '#242e27';
-    ctx.fillRect(0, 0, size, size);
+  ctx.fillStyle = '#242e27';
+  ctx.fillRect(0, 0, size, size);
 
-    for (let y = 0; y < size; y += 16) {
-      ctx.fillStyle = y % 64 === 0 ? '#18201a' : '#2b372f';
-      ctx.fillRect(0, y, size, 2);
-    }
+  for (let y = 0; y < size; y += 16) {
+    ctx.fillStyle = y % 64 === 0 ? '#18201a' : '#2b372f';
+    ctx.fillRect(0, y, size, 2);
+  }
 
-    for (let i = 0; i < 700; i += 1) {
-      const x = Math.floor(rng() * size);
-      const y = Math.floor(rng() * size);
-      ctx.fillStyle = rng() > 0.5 ? '#313f36' : '#1b241e';
-      ctx.fillRect(x, y, 3, 3);
-    }
+  for (let i = 0; i < 700; i += 1) {
+    const x = Math.floor(rng() * size);
+    const y = Math.floor(rng() * size);
+    ctx.fillStyle = rng() > 0.5 ? '#313f36' : '#1b241e';
+    ctx.fillRect(x, y, 3, 3);
   }
 
   return makeTiledTexture(canvas, 2, 4, true);
@@ -245,7 +213,7 @@ function populateInstanced(mesh: InstancedMesh, specs: TransformSpec[]): Instanc
 }
 
 export function buildCity(
-  makeCanvas: CanvasFactory = defaultCanvasFactory,
+  makeCanvas: CanvasFactory = createBrowserCanvas,
 ): CityBuildResult {
   const rng = mulberry32(CITY.seed);
   const group = new Group();

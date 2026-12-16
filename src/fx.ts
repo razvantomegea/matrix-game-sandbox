@@ -14,7 +14,12 @@ import {
   TorusGeometry,
   Vector3,
 } from 'three';
-import type { CanvasFactory, CanvasLike } from './city';
+import {
+  type CanvasFactory,
+  type CanvasLike,
+  createBrowserCanvas,
+  get2dContext,
+} from './canvas';
 import { FX } from './config';
 import type { GameEvent } from './player';
 
@@ -44,38 +49,36 @@ export interface FxSystem {
 
 export interface FxOptions {
   scene: Scene;
-  makeCanvas: CanvasFactory;
+  makeCanvas?: CanvasFactory;
 }
 
 function createCraterTexture(makeCanvas: CanvasFactory): CanvasTexture<CanvasLike> {
   const size = 256;
   const canvas = makeCanvas(size);
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    const gradient = ctx.createRadialGradient(
-      size / 2,
-      size / 2,
-      8,
-      size / 2,
-      size / 2,
-      size / 2,
-    );
-    gradient.addColorStop(0, 'rgba(0,0,0,0.9)');
-    gradient.addColorStop(0.6, 'rgba(10,30,18,0.6)');
-    gradient.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = gradient;
-    ctx.fillRect(0, 0, size, size);
-  }
+  const ctx = get2dContext(canvas);
+  const gradient = ctx.createRadialGradient(
+    size / 2,
+    size / 2,
+    8,
+    size / 2,
+    size / 2,
+    size / 2,
+  );
+  gradient.addColorStop(0, 'rgba(0,0,0,0.9)');
+  gradient.addColorStop(0.6, 'rgba(10,30,18,0.6)');
+  gradient.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, size, size);
   return new CanvasTexture(canvas);
 }
 
 export function createFxSystem(options: FxOptions): FxSystem {
-  const { scene } = options;
+  const { scene, makeCanvas = createBrowserCanvas } = options;
   const timed: Timed[] = [];
   const decals: Mesh[] = [];
   let shakeAmplitude = 0;
 
-  const craterTexture = createCraterTexture(options.makeCanvas);
+  const craterTexture = createCraterTexture(makeCanvas);
   const decalGeometry = new PlaneGeometry(1, 1);
   decalGeometry.rotateX(-Math.PI / 2);
   const ringGeometry = new TorusGeometry(1, 0.08, 8, 48);

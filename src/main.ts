@@ -1,5 +1,6 @@
 import {
   ACESFilmicToneMapping,
+  MathUtils,
   PCFShadowMap,
   PerspectiveCamera,
   Scene,
@@ -8,11 +9,12 @@ import {
   WebGLRenderer,
 } from 'three';
 import { createAtmosphere } from './atmosphere';
+import { createBrowserCanvas } from './canvas';
 import { buildCity } from './city';
 import { buildWorld } from './collision';
-import { CAMERA, LOOP, PLAYER } from './config';
+import { CAMERA, FLIGHT, LOOP, PLAYER, TIME } from './config';
 import { createFxSystem, playBassDrop } from './fx';
-import { createHud } from './hud';
+import { createHud, requireElement } from './hud';
 import { createInput } from './input';
 import { createLoop } from './loop';
 import {
@@ -39,24 +41,18 @@ function hasWebGL2(): boolean {
   return document.createElement('canvas').getContext('webgl2') !== null;
 }
 
-function lerpAngle(from: number, to: number, alpha: number): number {
-  return from + (to - from) * alpha;
-}
-
 function main(): void {
   const hud = createHud();
+  const jackIn = requireElement('jack-in', HTMLButtonElement);
   hud.showStartScreen(true);
 
   if (!hasWebGL2()) {
-    const jackIn = document.getElementById('jack-in');
-    if (jackIn) {
-      jackIn.hidden = true;
-    }
+    jackIn.hidden = true;
     hud.showMessage('WebGL2 is required');
     return;
   }
 
-  const canvas = document.getElementById('game') as HTMLCanvasElement;
+  const canvas = requireElement('game', HTMLCanvasElement);
   const renderer = new WebGLRenderer({ canvas, antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setSize(window.innerWidth, window.innerHeight);
@@ -78,15 +74,7 @@ function main(): void {
   scene.add(city.group);
   const world = buildWorld(city.boxes, COLLISION_CELL);
   const atmosphere = createAtmosphere(scene);
-  const fx = createFxSystem({
-    scene,
-    makeCanvas: (size) => {
-      const c = document.createElement('canvas');
-      c.width = size;
-      c.height = size;
-      return c;
-    },
-  });
+  const fx = createFxSystem({ scene, makeCanvas: createBrowserCanvas });
 
   const state = createPlayerState(new Vector3(0, 0, 0));
   const previous = createPlayerState();
@@ -129,7 +117,7 @@ function main(): void {
     hud.setStats('');
   }
 
-  document.getElementById('jack-in')?.addEventListener('click', () => {
+  jackIn.addEventListener('click', () => {
     audio ??= new AudioContext();
     void audio.resume();
     Promise.resolve(canvas.requestPointerLock()).catch(() => {
@@ -193,21 +181,21 @@ function main(): void {
     const shake = fx.getShakeOffset();
     camera.position.set(eyePos.x + shake.x, eyePos.y + shake.y, eyePos.z + shake.z);
     camera.rotation.set(
-      lerpAngle(previous.pitch, state.pitch, alpha),
-      lerpAngle(previous.yaw, state.yaw, alpha),
-      lerpAngle(previous.roll, state.roll, alpha),
+      MathUtils.lerp(previous.pitch, state.pitch, alpha),
+      MathUtils.lerp(previous.yaw, state.yaw, alpha),
+      MathUtils.lerp(previous.roll, state.roll, alpha),
     );
     if (Math.abs(camera.fov - state.fov) > 0.01) {
       camera.fov = state.fov;
       camera.updateProjectionMatrix();
     }
 
-    const slowFactor = (1 - timeScale.world) / (1 - 0.15);
+    const slowFactor = (1 - timeScale.world) / (1 - TIME.worldSlow);
     hud.setVignette(Math.max(0, Math.min(1, slowFactor)));
     hud.setFocus(timeScale.focus);
     hud.drawSpeedLines(
       state.mode === 'flying' && state.vel.length() > SUPERSONIC_VISUAL_SPEED
-        ? Math.min(1, state.vel.length() / 220)
+        ? Math.min(1, state.vel.length() / FLIGHT.superSpeed)
         : 0,
     );
 

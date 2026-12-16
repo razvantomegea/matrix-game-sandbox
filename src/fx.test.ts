@@ -1,28 +1,14 @@
 import { Mesh, Scene, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import type { Canvas2DContextLike, CanvasFactory } from './city';
+import type { CanvasFactory } from './canvas';
+import { fakeCanvasFactory } from './canvas.fake';
 import { FX } from './config';
 import { createFxSystem } from './fx';
-
-const stubCanvasFactory: CanvasFactory = (size: number) => {
-  const noop = (): void => {};
-  const gradient = { addColorStop: noop };
-  const ctx: Canvas2DContextLike = {
-    fillStyle: '#000',
-    fillRect: noop,
-    createRadialGradient: () => gradient,
-  };
-  return {
-    width: size,
-    height: size,
-    getContext: () => ctx,
-  };
-};
 
 describe('createFxSystem', () => {
   it('caps crater decals at FX.maxDecals (20 dives -> 16 decals remain, FIFO)', () => {
     const scene = new Scene();
-    const fx = createFxSystem({ scene, makeCanvas: stubCanvasFactory });
+    const fx = createFxSystem({ scene, makeCanvas: fakeCanvasFactory });
 
     for (let i = 0; i < 20; i += 1) {
       fx.onEvent({
@@ -44,7 +30,7 @@ describe('createFxSystem', () => {
 
     for (const dir of dirs) {
       const scene = new Scene();
-      const fx = createFxSystem({ scene, makeCanvas: stubCanvasFactory });
+      const fx = createFxSystem({ scene, makeCanvas: fakeCanvasFactory });
 
       fx.onEvent({
         type: 'boom',
@@ -74,5 +60,16 @@ describe('createFxSystem', () => {
       const expected2 = eye2.clone().addScaledVector(dir, 7);
       expect((cone as Mesh).position.distanceTo(expected2)).toBeLessThan(1e-5);
     }
+  });
+
+  it('throws at startup when the 2D canvas context is unavailable', () => {
+    const nullFactory: CanvasFactory = (size) => ({
+      width: size,
+      height: size,
+      getContext: () => null,
+    });
+    expect(() =>
+      createFxSystem({ scene: new Scene(), makeCanvas: nullFactory }),
+    ).toThrow();
   });
 });
