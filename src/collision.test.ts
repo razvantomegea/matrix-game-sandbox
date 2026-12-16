@@ -18,7 +18,7 @@ describe('collision', () => {
     expect(groundHeightAt(world, 5, 5, 10)).toBe(0);
   });
 
-  it('catches fast falls and supersonic dives via swept prevFootY (S1)', () => {
+  it('catches fast falls and supersonic dives via swept prevFootY', () => {
     const world = buildWorld([tower], 20);
     expect(groundHeightAt(world, 5, 5, 49.2, 50.1)).toBe(50);
     expect(groundHeightAt(world, 5, 5, 48.1, 50.05)).toBe(50);

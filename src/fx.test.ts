@@ -6,7 +6,7 @@ import { FX } from './config';
 import { createFxSystem } from './fx';
 
 describe('createFxSystem', () => {
-  it('caps crater decals at FX.maxDecals (20 dives -> 16 decals remain, FIFO)', () => {
+  it('keeps the last 16 crater decals in FIFO order after 20 dives', () => {
     const scene = new Scene();
     const fx = createFxSystem({ scene, makeCanvas: fakeCanvasFactory });
 
@@ -22,6 +22,9 @@ describe('createFxSystem', () => {
 
     fx.update(1.5, 1.5, new Vector3());
     expect(scene.children).toHaveLength(FX.maxDecals);
+    expect(scene.children.map((child) => child.position.x)).toEqual(
+      Array.from({ length: FX.maxDecals }, (_, idx) => (idx + 4) * 5),
+    );
   });
 
   it('orients the boom cone along dir and centres it ahead of a moving eyePos', () => {

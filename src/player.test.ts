@@ -45,8 +45,8 @@ describe('updatePlayer', () => {
     expect(events.some((e) => e.type === 'land')).toBe(true);
   });
 
-  it('starts wall-run in the §2 north-sprint scenario, wall-jumps on Space (D-10), and times out at 1.6 s', () => {
-    const tower = { minX: 1, maxX: 17, minZ: -60, maxZ: 60, height: 120 };
+  it('starts wall-run when sprinting past a wall, wall-jumps on Space, and ends on timeout, Shift release, or losing the wall', () => {
+    const tower = { minX: 1, maxX: 17, minZ: -200, maxZ: 60, height: 120 };
     const world = buildWorld([tower], 40);
     const s = createPlayerState(new Vector3(0.4, 0, 20));
     const events: GameEvent[] = [];
@@ -77,7 +77,6 @@ describe('updatePlayer', () => {
     expect(s.wallSide).toBe(1);
     expect(s.roll).toBeGreaterThan(0);
 
-    // Space during wallrun wall-jumps away even if doubleTap were passed (D-10)
     const jumpTest = createPlayerState(s.pos.clone());
     jumpTest.vel.copy(s.vel);
     jumpTest.mode = 'wallrun';
@@ -92,8 +91,51 @@ describe('updatePlayer', () => {
     expect(jumpTest.mode).toBe('air');
     expect(jumpTest.vel.x).toBeLessThan(0);
 
-    // Original wallrun expires after wallRunMaxTime (1.6 s = 192 steps)
-    for (let i = 0; i < 200; i += 1) {
+    const releaseTest = createPlayerState(s.pos.clone());
+    releaseTest.vel.copy(s.vel);
+    releaseTest.mode = 'wallrun';
+    releaseTest.wallSide = 1;
+    updatePlayer(
+      releaseTest,
+      idleIntent({ move: { x: 0, z: 1 }, sprint: false }),
+      world,
+      LOOP.fixedDt,
+      () => {},
+    );
+    expect(releaseTest.mode).toBe('air');
+
+    const shortWallWorld = buildWorld(
+      [{ minX: 1, maxX: 17, minZ: 18, maxZ: 60, height: 120 }],
+      40,
+    );
+    const lostWall = createPlayerState(new Vector3(0.4, 2, 22));
+    lostWall.vel.set(0, 2, -PLAYER.sprintSpeed);
+    lostWall.mode = 'wallrun';
+    lostWall.wallSide = 1;
+    for (let i = 0; i < 60; i += 1) {
+      updatePlayer(
+        lostWall,
+        idleIntent({ move: { x: 0, z: 1 }, sprint: true }),
+        shortWallWorld,
+        LOOP.fixedDt,
+        () => {},
+      );
+    }
+    expect(lostWall.mode).toBe('air');
+
+    // Still running at 1.5 s (180 steps), ended by 1.65 s (198 steps)
+    for (let i = 0; i < 180; i += 1) {
+      updatePlayer(
+        s,
+        idleIntent({ move: { x: 0, z: 1 }, sprint: true }),
+        world,
+        LOOP.fixedDt,
+        (e) => events.push(e),
+      );
+    }
+    expect(s.mode).toBe('wallrun');
+
+    for (let i = 0; i < 18; i += 1) {
       updatePlayer(
         s,
         idleIntent({ move: { x: 0, z: 1 }, sprint: true }),
@@ -163,7 +205,7 @@ describe('updatePlayer', () => {
     expect(events.filter((e) => e.type === 'boom')).toHaveLength(2);
   });
 
-  it('lands on rooftops with impact when diving at 80 m/s and 220 m/s, and slides at mid-speed (S1, R-09, D-12)', () => {
+  it('lands on rooftops with impact when diving at 80 m/s and 220 m/s, lands gently below landSpeed, and slides at mid-speed', () => {
     const roof = { minX: -10, maxX: 10, minZ: -10, maxZ: 10, height: 50 };
     const world = buildWorld([roof], 40);
 
@@ -181,6 +223,16 @@ describe('updatePlayer', () => {
       expect(events[0]?.type).toBe('impact');
       expect(events[0]?.strength).toBeGreaterThanOrEqual(1);
     }
+
+    const gentle = createPlayerState(new Vector3(0, 50.02, 0));
+    gentle.mode = 'flying';
+    gentle.vel.set(0, -3, -2);
+    const gentleEvents: GameEvent[] = [];
+    updatePlayer(gentle, idleIntent(), world, LOOP.fixedDt, (e) => gentleEvents.push(e));
+    expect(gentle.mode).toBe('ground');
+    expect(gentle.pos.y).toBe(50);
+    expect(gentle.vel.y).toBe(0);
+    expect(gentleEvents.map((e) => e.type)).toEqual(['land']);
 
     // Mid-speed contact (20 m/s downward: between landSpeed=6 and diveImpactSpeed=60) slides in flying
     const mid = createPlayerState(new Vector3(0, 50.05, 0));

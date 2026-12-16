@@ -43,7 +43,7 @@ describe('createInput', () => {
     expect(helpToggles).toBe(1);
   });
 
-  it('gives wall-jump priority in wallrun and resets the double-tap timer (D-10)', () => {
+  it('gives wall-jump priority in wallrun and resets the double-tap timer', () => {
     let mode: Mode = 'ground';
     const input = createInput({ getMode: () => mode });
 
@@ -65,7 +65,7 @@ describe('createInput', () => {
     expect(input.consumeIntent().doubleTap).toBe(true);
   });
 
-  it('maps KeyC to descend, WASD + Shift to move/sprint, and mouse movement to yaw/pitch deltas (D-11, S6)', () => {
+  it('maps KeyC to descend, WASD + Shift to move/sprint, and mouse movement to yaw/pitch deltas', () => {
     const input = createInput({ getMode: () => 'flying' });
     input.onKeyDown({ code: 'KeyW', repeat: false }, 0);
     input.onKeyDown({ code: 'KeyD', repeat: false }, 0);
