@@ -2,6 +2,7 @@ import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { buildWorld } from './collision';
 import { FLIGHT, LOOP, PLAYER } from './config';
+import { createInput } from './input';
 import { createPlayerState, type GameEvent, type Intent, updatePlayer } from './player';
 
 function idleIntent(overrides: Partial<Intent> = {}): Intent {
@@ -208,5 +209,46 @@ describe('updatePlayer', () => {
     }
 
     expect(s.pos.x).toBeCloseTo(2 - PLAYER.radius, 4);
+  });
+
+  it('exits flight on two Space taps without jumping on a roof, and enters air in mid-air', () => {
+    const roof = { minX: -10, maxX: 10, minZ: -10, maxZ: 10, height: 50 };
+    const world = buildWorld([roof], 40);
+    const onRoof = createPlayerState(new Vector3(0, 50, 0));
+    onRoof.mode = 'flying';
+    onRoof.vel.set(0, 0, -10);
+    const roofInput = createInput({ getMode: () => onRoof.mode });
+    const roofEvents: GameEvent[] = [];
+
+    roofInput.onKeyDown({ code: 'Space', repeat: false }, 1000);
+    roofInput.onKeyUp({ code: 'Space' });
+    updatePlayer(onRoof, roofInput.consumeIntent(), world, LOOP.fixedDt, (e) =>
+      roofEvents.push(e),
+    );
+
+    roofInput.onKeyDown({ code: 'Space', repeat: false }, 1120);
+    roofInput.onKeyUp({ code: 'Space' });
+    updatePlayer(onRoof, roofInput.consumeIntent(), world, LOOP.fixedDt, (e) =>
+      roofEvents.push(e),
+    );
+
+    expect(onRoof.mode).toBe('ground');
+    expect(onRoof.vel.y).toBe(0);
+    expect(onRoof.pos.y).toBe(50);
+    expect(roofEvents).toHaveLength(0);
+
+    const midAir = createPlayerState(new Vector3(0, 80, 0));
+    midAir.mode = 'flying';
+    const airInput = createInput({ getMode: () => midAir.mode });
+
+    airInput.onKeyDown({ code: 'Space', repeat: false }, 2000);
+    airInput.onKeyUp({ code: 'Space' });
+    updatePlayer(midAir, airInput.consumeIntent(), world, LOOP.fixedDt, () => {});
+
+    airInput.onKeyDown({ code: 'Space', repeat: false }, 2120);
+    airInput.onKeyUp({ code: 'Space' });
+    updatePlayer(midAir, airInput.consumeIntent(), world, LOOP.fixedDt, () => {});
+
+    expect(midAir.mode).toBe('air');
   });
 });

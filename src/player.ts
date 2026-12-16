@@ -252,6 +252,7 @@ export function updatePlayer(
   const move = normalizeMove(i.move);
   const hasMoveInput = move.x !== 0 || move.z !== 0;
 
+  let jump = i.jump;
   // D-10: doubleTap toggles flight only outside wallrun (wall-jump wins in wallrun).
   if (i.doubleTap && s.mode !== 'wallrun') {
     if (s.mode === 'flying') {
@@ -259,6 +260,7 @@ export function updatePlayer(
       s.mode = s.pos.y <= ground + 1e-3 ? 'ground' : 'air';
       s.wallSide = 0;
       s.wallTime = 0;
+      jump = false;
     } else {
       s.mode = 'flying';
       s.wallSide = 0;
@@ -293,7 +295,7 @@ export function updatePlayer(
     s.vel.x = wishVelX;
     s.vel.z = wishVelZ;
 
-    if (i.jump) {
+    if (jump) {
       s.vel.y = PLAYER.jumpVel;
       s.mode = 'air';
       integrateAir(s, w, dt, prevFootY, wishVelX, wishVelZ, hasMoveInput, emit);
