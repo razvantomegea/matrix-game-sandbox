@@ -85,4 +85,73 @@ describe('createInput', () => {
     expect(step2.pitchDelta).toBe(0);
     expect(step2.descend).toBe(true);
   });
+
+  it('captures LMB punch, MMB/KeyF kick, RMB guard hold, KeyE hold, non-repeat KeyT, and clears on resetHeld', () => {
+    let locked = true;
+    const input = createInput({
+      getMode: () => 'ground',
+      isLocked: () => locked,
+    });
+
+    let mmbPrevented = false;
+    input.onMouseDown({
+      button: 0,
+    });
+    input.onMouseDown({
+      button: 1,
+      preventDefault: () => {
+        mmbPrevented = true;
+      },
+    });
+    input.onMouseDown({ button: 2 });
+    input.onKeyDown({ code: 'KeyE', repeat: false }, 100);
+    input.onKeyDown({ code: 'KeyT', repeat: false }, 100);
+
+    expect(mmbPrevented).toBe(true);
+    expect(input.consumeCombatInput()).toEqual({
+      punch: true,
+      kick: true,
+      guard: true,
+      stopBullets: true,
+      fireDummy: true,
+    });
+
+    input.onKeyDown({ code: 'KeyF', repeat: true }, 120);
+    input.onKeyDown({ code: 'KeyT', repeat: true }, 120);
+    expect(input.consumeCombatInput()).toEqual({
+      punch: false,
+      kick: false,
+      guard: true,
+      stopBullets: true,
+      fireDummy: false,
+    });
+
+    input.onKeyDown({ code: 'KeyF', repeat: false }, 150);
+    input.onMouseUp({ button: 2 });
+    input.onKeyUp({ code: 'KeyE' });
+    expect(input.consumeCombatInput()).toEqual({
+      punch: false,
+      kick: true,
+      guard: false,
+      stopBullets: false,
+      fireDummy: false,
+    });
+
+    input.onMouseDown({ button: 0 });
+    input.onMouseDown({ button: 2 });
+    input.onKeyDown({ code: 'KeyE', repeat: false }, 200);
+    input.onKeyDown({ code: 'KeyT', repeat: false }, 200);
+    input.resetHeld();
+    locked = false;
+    input.onMouseDown({ button: 0 });
+    input.onKeyDown({ code: 'KeyF', repeat: false }, 250);
+
+    expect(input.consumeCombatInput()).toEqual({
+      punch: false,
+      kick: false,
+      guard: false,
+      stopBullets: false,
+      fireDummy: false,
+    });
+  });
 });

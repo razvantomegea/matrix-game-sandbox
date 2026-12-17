@@ -12,6 +12,19 @@ export interface MouseMoveLike {
   movementY: number;
 }
 
+export interface MouseButtonLike {
+  button: number;
+  preventDefault?: () => void;
+}
+
+export interface CombatInput {
+  punch: boolean;
+  kick: boolean;
+  guard: boolean;
+  stopBullets: boolean;
+  fireDummy: boolean;
+}
+
 export interface InputOptions {
   getMode: () => Mode;
   isLocked?: () => boolean;
@@ -23,8 +36,11 @@ export interface InputController {
   onKeyDown(e: KeyEventLike, nowMs?: number): void;
   onKeyUp(e: { code: string }): void;
   onMouseMove(e: MouseMoveLike): void;
+  onMouseDown(e: MouseButtonLike): void;
+  onMouseUp(e: { button: number }): void;
   resetHeld(): void;
   consumeIntent(): Intent;
+  consumeCombatInput(): CombatInput;
   attach(win: Window, doc: Document): void;
 }
 
@@ -41,6 +57,10 @@ export function createInput(options: InputOptions): InputController {
   let lastSpaceMs: number | null = null;
   let jumpQueued = false;
   let doubleTapQueued = false;
+  let punchQueued = false;
+  let kickQueued = false;
+  let fireDummyQueued = false;
+  let rightMouseHeld = false;
   let yawDeltaAcc = 0;
   let pitchDeltaAcc = 0;
 
@@ -84,6 +104,16 @@ export function createInput(options: InputOptions): InputController {
 
     if (e.code === 'KeyH') {
       options.onToggleHelp?.();
+      return;
+    }
+
+    if (e.code === 'KeyF') {
+      kickQueued = true;
+      return;
+    }
+
+    if (e.code === 'KeyT') {
+      fireDummyQueued = true;
     }
   }
 
@@ -99,10 +129,34 @@ export function createInput(options: InputOptions): InputController {
     pitchDeltaAcc -= e.movementY * INPUT.mouseSens;
   }
 
+  function onMouseDown(e: MouseButtonLike): void {
+    if (!isActive()) {
+      return;
+    }
+    if (e.button === 0) {
+      punchQueued = true;
+    } else if (e.button === 1) {
+      e.preventDefault?.();
+      kickQueued = true;
+    } else if (e.button === 2) {
+      rightMouseHeld = true;
+    }
+  }
+
+  function onMouseUp(e: { button: number }): void {
+    if (e.button === 2) {
+      rightMouseHeld = false;
+    }
+  }
+
   function resetHeld(): void {
     held.clear();
     jumpQueued = false;
     doubleTapQueued = false;
+    punchQueued = false;
+    kickQueued = false;
+    fireDummyQueued = false;
+    rightMouseHeld = false;
     yawDeltaAcc = 0;
     pitchDeltaAcc = 0;
   }
@@ -130,6 +184,22 @@ export function createInput(options: InputOptions): InputController {
     return intent;
   }
 
+  function consumeCombatInput(): CombatInput {
+    const combat: CombatInput = {
+      punch: punchQueued,
+      kick: kickQueued,
+      guard: rightMouseHeld,
+      stopBullets: held.has('KeyE'),
+      fireDummy: fireDummyQueued,
+    };
+
+    punchQueued = false;
+    kickQueued = false;
+    fireDummyQueued = false;
+
+    return combat;
+  }
+
   function attach(win: Window, doc: Document): void {
     win.addEventListener('keydown', (e) => {
       onKeyDown(e, performance.now());
@@ -140,6 +210,17 @@ export function createInput(options: InputOptions): InputController {
     doc.addEventListener('mousemove', (e) => {
       onMouseMove(e);
     });
+    win.addEventListener('mousedown', (e) => {
+      onMouseDown(e);
+    });
+    win.addEventListener('mouseup', (e) => {
+      onMouseUp(e);
+    });
+    doc.addEventListener('contextmenu', (e) => {
+      if (isActive()) {
+        e.preventDefault();
+      }
+    });
     win.addEventListener('blur', () => {
       resetHeld();
     });
@@ -149,8 +230,11 @@ export function createInput(options: InputOptions): InputController {
     onKeyDown,
     onKeyUp,
     onMouseMove,
+    onMouseDown,
+    onMouseUp,
     resetHeld,
     consumeIntent,
+    consumeCombatInput,
     attach,
   };
 }
