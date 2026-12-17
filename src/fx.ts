@@ -5,6 +5,7 @@ import {
   ConeGeometry,
   DoubleSide,
   Float32BufferAttribute,
+  MathUtils,
   Mesh,
   MeshBasicMaterial,
   PlaneGeometry,
@@ -35,6 +36,9 @@ const BOOM_OPACITY = 0.6;
 const BOOM_START_SCALE = 2;
 const BOOM_END_SCALE = 8;
 const BOOM_BASE_AHEAD = 2;
+const SPARK_COUNT = 32;
+const SPARK_SECONDS = 0.28;
+const PUNCH_DECAY_LAMBDA = 16;
 const CONE_AXIS = new Vector3(0, 1, 0);
 
 interface TimedEffect {
@@ -53,10 +57,15 @@ interface DecalEntry {
   material: MeshBasicMaterial;
 }
 
+export type SparkKind = 'parry' | 'impact';
+
 export interface FxSystem {
   onEvent(e: GameEvent): void;
+  spawnSparks(pos: Vector3, kind: SparkKind): void;
+  addCameraPunch(offset: Vector3): void;
   update(worldDt: number, realDt: number, eyePos: Vector3): void;
   getShakeOffset(): Vector3;
+  getPunchOffset(): Vector3;
 }
 
 export interface FxOptions {
@@ -95,11 +104,29 @@ function createDustGeometry(): BufferGeometry {
   return geometry;
 }
 
+function createSparkGeometry(): BufferGeometry {
+  const positions: number[] = [];
+  for (let i = 0; i < SPARK_COUNT; i += 1) {
+    const phi = Math.acos(1 - (2 * (i + 0.5)) / SPARK_COUNT);
+    const theta = Math.PI * (1 + Math.sqrt(5)) * i;
+    const r = 0.18 + (i % 3) * 0.09;
+    positions.push(
+      Math.sin(phi) * Math.cos(theta) * r,
+      Math.cos(phi) * r,
+      Math.sin(phi) * Math.sin(theta) * r,
+    );
+  }
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
+  return geometry;
+}
+
 export function createFxSystem(options: FxOptions): FxSystem {
   const { scene, makeCanvas = createBrowserCanvas } = options;
   const timed: TimedEffect[] = [];
   const decals: DecalEntry[] = [];
   let shakeAmplitude = 0;
+  const punchOffset = new Vector3();
 
   const craterTexture = createCraterTexture(makeCanvas);
   const decalGeometry = new PlaneGeometry(1, 1);
@@ -108,6 +135,7 @@ export function createFxSystem(options: FxOptions): FxSystem {
   ringGeometry.rotateX(Math.PI / 2);
   const coneGeometry = new ConeGeometry(1, 2, 24, 1, true);
   const dustGeometry = createDustGeometry();
+  const sparkGeometry = createSparkGeometry();
 
   function spawnRing(pos: Vector3, scale: number): void {
     const material = new MeshBasicMaterial({
@@ -197,6 +225,34 @@ export function createFxSystem(options: FxOptions): FxSystem {
     }
   }
 
+  function spawnSparks(pos: Vector3, kind: SparkKind): void {
+    const isParry = kind === 'parry';
+    const material = new PointsMaterial({
+      color: isParry ? 0xd9ff7a : 0x8dffbe,
+      size: isParry ? 0.11 : 0.075,
+      transparent: true,
+      opacity: 1,
+      blending: AdditiveBlending,
+      depthWrite: false,
+    });
+    const points = new Points(sparkGeometry, material);
+    points.position.copy(pos);
+    scene.add(points);
+    timed.push({
+      object: points,
+      material,
+      opacity: 1,
+      fromScale: 0.3,
+      toScale: isParry ? 3.4 : 2.1,
+      age: 0,
+      duration: SPARK_SECONDS,
+    });
+  }
+
+  function addCameraPunch(offset: Vector3): void {
+    punchOffset.add(offset);
+  }
+
   function onEvent(e: GameEvent): void {
     switch (e.type) {
       case 'launch':
@@ -248,6 +304,9 @@ export function createFxSystem(options: FxOptions): FxSystem {
       0,
       shakeAmplitude - SHAKE_DECAY_PER_SEC * realDt * shakeAmplitude - 0.0001,
     );
+    punchOffset.x = MathUtils.damp(punchOffset.x, 0, PUNCH_DECAY_LAMBDA, realDt);
+    punchOffset.y = MathUtils.damp(punchOffset.y, 0, PUNCH_DECAY_LAMBDA, realDt);
+    punchOffset.z = MathUtils.damp(punchOffset.z, 0, PUNCH_DECAY_LAMBDA, realDt);
   }
 
   function getShakeOffset(): Vector3 {
@@ -258,10 +317,17 @@ export function createFxSystem(options: FxOptions): FxSystem {
     );
   }
 
+  function getPunchOffset(): Vector3 {
+    return punchOffset.clone();
+  }
+
   return {
     onEvent,
+    spawnSparks,
+    addCameraPunch,
     update,
     getShakeOffset,
+    getPunchOffset,
   };
 }
 

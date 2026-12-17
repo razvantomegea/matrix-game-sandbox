@@ -99,4 +99,32 @@ describe('createFxSystem', () => {
     fx.update(1.5, 1.5, new Vector3());
     expect(scene.children).toHaveLength(0);
   });
+
+  it('spawns shared-geometry parry/impact spark bursts that expire cleanly and decays directional camera punch', () => {
+    const scene = new Scene();
+    const fx = createFxSystem({ scene, makeCanvas: fakeCanvasFactory });
+    expect(scene.children).toHaveLength(0);
+
+    fx.spawnSparks(new Vector3(0, 1.4, -2), 'parry');
+    fx.spawnSparks(new Vector3(0, 1.2, -3), 'impact');
+
+    const sparkBursts = scene.children.filter(
+      (child): child is Points => child instanceof Points,
+    );
+    expect(sparkBursts).toHaveLength(2);
+    expect(sparkBursts[0]?.geometry).toBe(sparkBursts[1]?.geometry);
+
+    fx.addCameraPunch(new Vector3(0, 0.05, 0.18));
+    const initialPunch = fx.getPunchOffset().length();
+    expect(initialPunch).toBeCloseTo(Math.hypot(0.05, 0.18), 5);
+
+    fx.update(0, 0.08, new Vector3());
+    const midPunch = fx.getPunchOffset().length();
+    expect(midPunch).toBeLessThan(initialPunch);
+    expect(midPunch).toBeGreaterThan(0);
+
+    fx.update(0.5, 1.0, new Vector3());
+    expect(scene.children).toHaveLength(0);
+    expect(fx.getPunchOffset().length()).toBeLessThan(1e-3);
+  });
 });
