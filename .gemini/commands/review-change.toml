@@ -1,0 +1,2 @@
+description = "Use for plan readiness, PRs, branch diffs, or post-implementation review. Adversarial two-axis review of spec and standards, with evidence labels. Do not use to implement fixes."
+prompt = "Activate and follow the `review-change` skill (call `activate_skill` with `name: \"review-change\"`, or read `.agents/skills/review-change/SKILL.md`) for this request."

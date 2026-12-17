@@ -1,0 +1,2 @@
+description = "Use before nontrivial (L2-L3 or requested) implementation. Interviews in frontier rounds, then writes a short (L2) or full (L3) plan; one behavioral home, least code. Not for production code."
+prompt = "Activate and follow the `plan-change` skill (call `activate_skill` with `name: \"plan-change\"`, or read `.agents/skills/plan-change/SKILL.md`) for this request."

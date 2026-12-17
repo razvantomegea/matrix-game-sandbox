@@ -1,0 +1,2 @@
+description = "Use when unsure which skill applies, what to do next, or when process risk is unclear. Routes without ceremony that adds code. Do not use once the phase skill is already clear."
+prompt = "Activate and follow the `engineering-copilot` skill (call `activate_skill` with `name: \"engineering-copilot\"`, or read `.agents/skills/engineering-copilot/SKILL.md`) for this request."

@@ -1,0 +1,2 @@
+description = "Use when a plan exists and the human wants to write the code. Guides one coherent step at a time with minimal scaffold; human implements. Do not use when the agent should write the code."
+prompt = "Activate and follow the `guided-implementation` skill (call `activate_skill` with `name: \"guided-implementation\"`, or read `.agents/skills/guided-implementation/SKILL.md`) for this request."

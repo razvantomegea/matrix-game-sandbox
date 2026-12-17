@@ -1,0 +1,2 @@
+description = "Use when behavior is broken, flaky, wrong, throwing, or slow. Builds a red feedback loop, then tests ranked hypotheses instead of speculative edit-refresh cycles. Not for greenfield features."
+prompt = "Activate and follow the `diagnose-bug` skill (call `activate_skill` with `name: \"diagnose-bug\"`, or read `.agents/skills/diagnose-bug/SKILL.md`) for this request."

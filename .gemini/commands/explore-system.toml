@@ -1,0 +1,2 @@
+description = "Use when starting meaningful work, entering unfamiliar code, or before plan-change. Maps entry points, state, logic, and blast radius without writing code. Do not use to implement or refactor."
+prompt = "Activate and follow the `explore-system` skill (call `activate_skill` with `name: \"explore-system\"`, or read `.agents/skills/explore-system/SKILL.md`) for this request."

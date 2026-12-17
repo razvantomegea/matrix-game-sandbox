@@ -1,0 +1,2 @@
+description = "Use only when the user asks to set up guardrails in a product repo: one check command, git hooks, CI, lint packs and an agent guard hook. Read-only audit first, then applies what was approved."
+prompt = "Activate and follow the `setup-guardrails` skill (call `activate_skill` with `name: \"setup-guardrails\"`, or read `.agents/skills/setup-guardrails/SKILL.md`) for this request."

@@ -1,0 +1,66 @@
+{
+  "shell": [
+    { "id": "git-push", "pattern": "\\bgit\\s+(?:-\\S+\\s+(?:(?:\"[^\"]*\"|'[^']*'|[^\\s\\-]\\S*)\\s+)?)*push\\b", "message": "Agents never push" },
+    { "id": "force", "pattern": "(?:^|\\s)--force(?:-with-lease|-if-includes)?(?=\\s|$|=)", "message": "--force is never allowed" },
+    { "id": "git-reset-hard", "pattern": "\\bgit\\s+(?:-\\S+\\s+(?:(?:\"[^\"]*\"|'[^']*'|[^\\s\\-]\\S*)\\s+)?)*reset\\b[^;&|\\n]*--hard\\b", "message": "git reset --hard discards work" },
+    { "id": "git-clean-force", "pattern": "\\bgit\\s+(?:-\\S+\\s+(?:(?:\"[^\"]*\"|'[^']*'|[^\\s\\-]\\S*)\\s+)?)*clean\\b[^;&|\\n]*\\s-[a-zA-Z]*f", "message": "git clean -f deletes untracked files" },
+    { "id": "git-branch-delete", "pattern": "\\bgit\\s+(?:-\\S+\\s+(?:(?:\"[^\"]*\"|'[^']*'|[^\\s\\-]\\S*)\\s+)?)*branch\\b[^;&|\\n]*\\s-D\\b", "message": "git branch -D deletes unmerged work" },
+    { "id": "git-checkout-all", "pattern": "\\bgit\\s+(?:-\\S+\\s+(?:(?:\"[^\"]*\"|'[^']*'|[^\\s\\-]\\S*)\\s+)?)*checkout\\b[^;&|\\n]*\\s(?:--\\s+)?(?!\\.\\.)(?:\\.|/)*\\.(?:\\.|/)*(?=[\\s;&|]|$)", "message": "git checkout . discards all changes" },
+    { "id": "git-restore-all", "pattern": "\\bgit\\s+(?:-\\S+\\s+(?:(?:\"[^\"]*\"|'[^']*'|[^\\s\\-]\\S*)\\s+)?)*restore\\b[^;&|\\n]*\\s(?!\\.\\.)(?:\\.|/)*\\.(?:\\.|/)*(?=[\\s;&|]|$)", "message": "git restore . discards all changes" },
+    { "id": "no-verify", "pattern": "(?:^|\\s)--no-verify\\b", "message": "--no-verify bypasses git hooks" },
+    { "id": "publish", "pattern": "\\b(?:(?:npm|pnpm|yarn)\\s+publish|cargo\\s+publish|twine\\s+upload)\\b", "message": "Publishing is a human action" }
+  ],
+  "migrationCommands": [
+    "prisma migrate deploy",
+    "prisma migrate reset",
+    "prisma db push",
+    "alembic upgrade",
+    "alembic downgrade",
+    "knex migrate:latest",
+    "sequelize db:migrate",
+    "typeorm migration:run",
+    "drizzle-kit migrate",
+    "drizzle-kit push",
+    "diesel migration run",
+    "sqlx migrate run",
+    "rails db:migrate",
+    "flyway migrate",
+    "liquibase update",
+    "dotnet ef database update"
+  ],
+  "deletableDirs": [
+    "node_modules", "dist", "build", "out", "target", "coverage", "tmp", "temp",
+    ".next", ".turbo", ".cache", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache"
+  ],
+  "secretFiles": ["^\\.env(?!\\.example$)(?:\\..+)?$", "\\.pem$", "\\.key$", "^id_(?:rsa|dsa|ecdsa|ed25519)$"],
+  "protectedPaths": [
+    "scripts/guard.mjs",
+    "scripts/guard.config.json",
+    ".claude/settings.json",
+    ".claude/settings.local.json",
+    ".husky/**",
+    ".pre-commit-config.yaml",
+    "lefthook.yml",
+    ".lefthook.yml",
+    ".github/workflows/**",
+    ".gitlab-ci.yml",
+    "azure-pipelines.yml",
+    "**/*baseline*",
+    "docs/guardrails.md"
+  ],
+  "suppressions": [
+    { "id": "ts-ignore", "pattern": "@ts-ignore\\b", "message": "Use @ts-expect-error with a description, or fix the type" },
+    { "id": "ts-nocheck", "pattern": "@ts-nocheck\\b", "message": "Do not disable type checking for a file" },
+    { "id": "eslint-disable", "pattern": "eslint-disable(?:-next-line|-line)?\\b(?!(?:(?!\\*\\/)[^\\n])*\\s--\\s+(?!\\*\\/)\\S)", "message": "eslint-disable needs a reason: `-- <reason>`" },
+    { "id": "oxlint-disable", "pattern": "oxlint-disable(?:-next-line|-line)?\\b(?!(?:(?!\\*\\/)[^\\n])*\\s--\\s+(?!\\*\\/)\\S)", "message": "oxlint-disable needs a reason: `-- <reason>`" },
+    { "id": "biome-ignore", "pattern": "biome-ignore(?:-all|-start|-end)?\\b[^:\\n]*$", "message": "biome-ignore needs a reason after the colon" },
+    { "id": "type-ignore", "pattern": "#\\s*type:\\s*ignore(?!\\[)", "message": "Use # type: ignore[code], or fix the type" },
+    { "id": "noqa", "pattern": "#\\s*noqa\\b(?!:)", "message": "Use # noqa: <code>, or fix the lint" },
+    { "id": "rust-allow", "pattern": "#!?\\[allow\\(", "message": "Use #[expect(lint, reason = \"...\")]" },
+    { "id": "nolint", "pattern": "\\bNOLINT(?:NEXTLINE|BEGIN)?\\b(?!\\()", "message": "Use NOLINT(check-name) with a reason" },
+    { "id": "test-only", "pattern": "\\b(?:it|test|describe|context|suite)\\.only\\(", "message": "Focused tests skip the rest of the suite" },
+    { "id": "test-skip", "pattern": "\\b(?:it|test|describe|context|suite)\\.skip\\(", "message": "Skipped tests hide failures" },
+    { "id": "pytest-skip", "pattern": "@pytest\\.mark\\.skip\\b(?!\\s*\\(\\s*reason\\s*=)", "message": "@pytest.mark.skip needs reason=" },
+    { "id": "rust-ignore", "pattern": "#\\[ignore\\]", "message": "Use #[ignore = \"reason\"]" }
+  ]
+}

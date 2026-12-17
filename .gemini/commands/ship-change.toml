@@ -1,0 +1,2 @@
+description = "Use when starting a ticket or feature meant to reach merge. Orchestrates explore through handoff by complexity without duplicating child skills. Do not use for a single isolated phase."
+prompt = "Activate and follow the `ship-change` skill (call `activate_skill` with `name: \"ship-change\"`, or read `.agents/skills/ship-change/SKILL.md`) for this request."

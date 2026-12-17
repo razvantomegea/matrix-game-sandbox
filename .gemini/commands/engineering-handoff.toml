@@ -1,0 +1,2 @@
+description = "Use after implementation and review to transfer ownership. Explains the behavioral home and smallest readable shape, then quizzes until the engineer can debug it. Do not use mid-implementation."
+prompt = "Activate and follow the `engineering-handoff` skill (call `activate_skill` with `name: \"engineering-handoff\"`, or read `.agents/skills/engineering-handoff/SKILL.md`) for this request."

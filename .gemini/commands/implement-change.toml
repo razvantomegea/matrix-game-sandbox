@@ -1,0 +1,2 @@
+description = "Use during implementation, not planning-only or review-only work. Builds accepted changes in small tested slices (red-first by default) with least code, one behavioral home, and a passing check."
+prompt = "Activate and follow the `implement-change` skill (call `activate_skill` with `name: \"implement-change\"`, or read `.agents/skills/implement-change/SKILL.md`) for this request."

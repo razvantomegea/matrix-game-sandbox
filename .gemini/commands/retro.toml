@@ -1,0 +1,2 @@
+description = "Use only when the user asks for a retro: review a coding session (this one or the one they name) and propose environment improvements, ordered by severity. Prefers a check over a rule."
+prompt = "Activate and follow the `retro` skill (call `activate_skill` with `name: \"retro\"`, or read `.agents/skills/retro/SKILL.md`) for this request."

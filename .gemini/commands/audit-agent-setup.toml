@@ -1,0 +1,2 @@
+description = "Use when resetting agent instructions, reducing token waste, or cleaning AGENTS.md / rules / skills. Audits, proposes a minimal structure, waits for approval. Do not use for product features."
+prompt = "Activate and follow the `audit-agent-setup` skill (call `activate_skill` with `name: \"audit-agent-setup\"`, or read `.agents/skills/audit-agent-setup/SKILL.md`) for this request."

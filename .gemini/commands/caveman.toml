@@ -1,0 +1,2 @@
+description = "Use for terse caveman chat (/caveman, \"caveman mode\", \"be brief\", \"less tokens\") or when a workflow skill enables it: answer first, fluff gone, every fact kept. Off on \"stop caveman\" / \"normal mode\"."
+prompt = "Activate and follow the `caveman` skill (call `activate_skill` with `name: \"caveman\"`, or read `.agents/skills/caveman/SKILL.md`) for this request."
