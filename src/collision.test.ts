@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   type Box,
   buildWorld,
+  detectWallSlam,
   groundHeightAt,
   nearestWall,
   raycastWorld,
@@ -99,5 +100,61 @@ describe('collision', () => {
       0,
     );
     expect(onFaceOutward).toBeNull();
+  });
+
+  it('detectWallSlam reports into-wall speed when push-out exceeds threshold', () => {
+    const slam = detectWallSlam(
+      new Vector3(0, 0, 0),
+      new Vector3(-0.1, 0, 0),
+      new Vector3(12, 0, 0),
+      11,
+    );
+    expect(slam).not.toBeNull();
+    expect(slam?.normal.x).toBeCloseTo(-1, 5);
+    expect(slam?.normal.y).toBeCloseTo(0, 5);
+    expect(slam?.normal.z).toBeCloseTo(0, 5);
+    expect(slam?.speed).toBeCloseTo(12, 5);
+
+    expect(
+      detectWallSlam(
+        new Vector3(0, 0, 0),
+        new Vector3(-0.1, 0, 0),
+        new Vector3(5, 0, 0),
+        11,
+      ),
+    ).toBeNull();
+
+    expect(
+      detectWallSlam(
+        new Vector3(1, 0, 0),
+        new Vector3(1, 0, 0),
+        new Vector3(12, 0, 0),
+        11,
+      ),
+    ).toBeNull();
+
+    expect(
+      detectWallSlam(
+        new Vector3(0, 0, 0),
+        new Vector3(-0.1, 0, 0),
+        new Vector3(0, 0, 12),
+        11,
+      ),
+    ).toBeNull();
+  });
+
+  it('detectWallSlam fires after resolveCollisions on a hard wall hit', () => {
+    const wall: Box = { minX: 5, maxX: 20, minZ: -10, maxZ: 10, height: 30 };
+    const world = buildWorld([wall], 40);
+    const radius = 0.42;
+    const vel = new Vector3(17.6, 0, 0);
+    const pos = new Vector3(4.7, 0, 0);
+    pos.x += vel.x * (1 / 120);
+    pos.z += vel.z * (1 / 120);
+    const pre = pos.clone();
+    resolveCollisions(world, pos, radius);
+    const slam = detectWallSlam(pre, pos, vel, 11);
+    expect(slam).not.toBeNull();
+    expect(slam?.speed).toBeGreaterThanOrEqual(11);
   });
 });

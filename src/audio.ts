@@ -1,5 +1,5 @@
 import type { AttackKind } from './combat';
-import { FLIGHT } from './config';
+import { CODE_VISION, FLIGHT } from './config';
 import type { GameEvent } from './player';
 
 export interface SoundEngine {
@@ -13,6 +13,10 @@ export interface SoundEngine {
   setBulletTime(active: boolean): void;
   setFreezeHum(active: boolean, frozenCount: number, paused: boolean): void;
   setFlightWind(speed: number, flying: boolean, paused: boolean): void;
+  playTelegraph(): void;
+  playSlam(strength: number): void;
+  playGlitch(): void;
+  setCodeVision(active: boolean, paused: boolean): void;
   onGameEvent(event: GameEvent): void;
 }
 
@@ -47,6 +51,11 @@ export function createSoundEngine(ctx: AudioContext): SoundEngine {
   let humGain: GainNode | null = null;
   let wasBulletTime = false;
 
+  let codeVisionOscA: OscillatorNode | null = null;
+  let codeVisionOscB: OscillatorNode | null = null;
+  let codeVisionGain: GainNode | null = null;
+  let codeVisionTarget = 0;
+
   function ensureWindNodes(): void {
     if (windSource) return;
     windSource = ctx.createBufferSource();
@@ -63,6 +72,26 @@ export function createSoundEngine(ctx: AudioContext): SoundEngine {
 
     windSource.connect(windFilter).connect(windGain).connect(masterFilter);
     windSource.start();
+  }
+
+  function ensureCodeVisionNodes(): void {
+    if (codeVisionOscA) return;
+    codeVisionOscA = ctx.createOscillator();
+    codeVisionOscA.type = 'sine';
+    codeVisionOscA.frequency.value = 110;
+
+    codeVisionOscB = ctx.createOscillator();
+    codeVisionOscB.type = 'sine';
+    codeVisionOscB.frequency.value = 165;
+
+    codeVisionGain = ctx.createGain();
+    codeVisionGain.gain.value = 0;
+
+    codeVisionOscA.connect(codeVisionGain);
+    codeVisionOscB.connect(codeVisionGain);
+    codeVisionGain.connect(masterGain);
+    codeVisionOscA.start();
+    codeVisionOscB.start();
   }
 
   function ensureHumNodes(): void {
@@ -331,6 +360,66 @@ export function createSoundEngine(ctx: AudioContext): SoundEngine {
     windFilter.frequency.setTargetAtTime(200 + factor * 1350, now, 0.06);
   }
 
+  function playTelegraph(): void {
+    spawnNoise(0.12, 'bandpass', 500, 3200, 2.2, 0.18);
+  }
+
+  function playSlam(strength: number): void {
+    const now = ctx.currentTime;
+    const peak = Math.min(1, Math.max(0, strength)) * 0.9;
+    const dur = 0.35;
+    const sub = ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(45, now);
+
+    const subGain = ctx.createGain();
+    subGain.gain.setValueAtTime(Math.max(0.001, peak), now);
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    sub.connect(subGain).connect(masterFilter);
+    sub.start(now);
+    sub.stop(now + dur + 0.02);
+
+    spawnNoise(0.22, 'lowpass', 1400, 120, 0.9, Math.max(0.001, peak));
+  }
+
+  function playGlitch(): void {
+    const now = ctx.currentTime;
+    const duration = 0.6;
+    const steps = 12;
+    const stepsPerChirp = 4;
+    const stepLen = duration / steps;
+    const osc = ctx.createOscillator();
+    osc.type = 'square';
+    for (let i = 0; i < steps; i += 1) {
+      const t = (i % stepsPerChirp) / (stepsPerChirp - 1);
+      const freq = 300 * (1800 / 300) ** t;
+      osc.frequency.setValueAtTime(freq, now + i * stepLen);
+    }
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.12, now);
+    gain.gain.setValueAtTime(0.12, now + duration - 0.03);
+    gain.gain.linearRampToValueAtTime(0, now + duration);
+    osc.connect(gain).connect(masterGain);
+    osc.start(now);
+    osc.stop(now + duration + 0.02);
+  }
+
+  function setCodeVision(active: boolean, paused: boolean): void {
+    if (!active && !codeVisionOscA) {
+      return;
+    }
+    ensureCodeVisionNodes();
+    if (!codeVisionGain) return;
+    const now = ctx.currentTime;
+    const target = active && !paused ? CODE_VISION.humGain : 0;
+    if (target === codeVisionTarget) return;
+    codeVisionTarget = target;
+    codeVisionGain.gain.cancelScheduledValues(now);
+    codeVisionGain.gain.setValueAtTime(codeVisionGain.gain.value, now);
+    codeVisionGain.gain.linearRampToValueAtTime(target, now + 0.4);
+  }
+
   function onGameEvent(event: GameEvent): void {
     switch (event.type) {
       case 'launch':
@@ -361,6 +450,10 @@ export function createSoundEngine(ctx: AudioContext): SoundEngine {
     setBulletTime,
     setFreezeHum,
     setFlightWind,
+    playTelegraph,
+    playSlam,
+    playGlitch,
+    setCodeVision,
     onGameEvent,
   };
 }

@@ -137,6 +137,32 @@ describe('createInput', () => {
     });
   });
 
+  it('fires KeyX Code Vision once on non-repeat while locked, never on repeat or unlocked, and KeyV still toggles camera', () => {
+    let codeVision = 0;
+    let camera = 0;
+    let locked = true;
+    const input = createInput({
+      getMode: () => 'ground',
+      isLocked: () => locked,
+      onToggleCodeVision: () => {
+        codeVision += 1;
+      },
+      onToggleCamera: () => {
+        camera += 1;
+      },
+    });
+
+    input.onKeyDown({ code: 'KeyX', repeat: false }, 1);
+    input.onKeyDown({ code: 'KeyX', repeat: true }, 2);
+    input.onKeyDown({ code: 'KeyV', repeat: false }, 3);
+    expect({ codeVision, camera }).toEqual({ codeVision: 1, camera: 1 });
+
+    locked = false;
+    input.onKeyDown({ code: 'KeyX', repeat: false }, 4);
+    input.onKeyDown({ code: 'KeyV', repeat: false }, 5);
+    expect({ codeVision, camera }).toEqual({ codeVision: 1, camera: 1 });
+  });
+
   it('captures LMB punch, MMB/KeyF kick, RMB guard hold, KeyE hold, non-repeat KeyT, and clears on resetHeld', () => {
     let locked = true;
     const input = createInput({
@@ -164,7 +190,7 @@ describe('createInput', () => {
       kick: true,
       guard: true,
       stopBullets: true,
-      fireDummy: true,
+      debugBurst: true,
     });
 
     input.onKeyDown({ code: 'KeyF', repeat: true }, 120);
@@ -174,7 +200,7 @@ describe('createInput', () => {
       kick: false,
       guard: true,
       stopBullets: true,
-      fireDummy: false,
+      debugBurst: false,
     });
 
     input.onKeyDown({ code: 'KeyF', repeat: false }, 150);
@@ -185,7 +211,7 @@ describe('createInput', () => {
       kick: true,
       guard: false,
       stopBullets: false,
-      fireDummy: false,
+      debugBurst: false,
     });
 
     input.onMouseDown({ button: 0 });
@@ -202,7 +228,7 @@ describe('createInput', () => {
       kick: false,
       guard: false,
       stopBullets: false,
-      fireDummy: false,
+      debugBurst: false,
     });
   });
 });

@@ -1,4 +1,4 @@
-import { Mesh, Points, Scene, Vector3 } from 'three';
+import { Mesh, Points, Quaternion, Scene, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import type { CanvasFactory } from './canvas';
 import { fakeCanvasFactory } from './canvas.fake';
@@ -126,5 +126,58 @@ describe('createFxSystem', () => {
     fx.update(0.5, 1.0, new Vector3());
     expect(scene.children).toHaveLength(0);
     expect(fx.getPunchOffset().length()).toBeLessThan(1e-3);
+  });
+
+  it('adds one wall-impact decal with local up along the normal and keeps FIFO FX.maxDecals', () => {
+    const scene = new Scene();
+    const fx = createFxSystem({ scene, makeCanvas: fakeCanvasFactory });
+    const normal = new Vector3(1, 0.5, -1).normalize();
+
+    fx.spawnWallImpact(new Vector3(0, 5, 0), normal, 1);
+    const decals = scene.children.filter((child): child is Mesh => child instanceof Mesh);
+    expect(decals).toHaveLength(1);
+    const up = new Vector3(0, 1, 0).applyQuaternion(
+      decals[0]?.quaternion ?? new Quaternion(),
+    );
+    expect(up.distanceTo(normal)).toBeLessThan(1e-5);
+
+    for (let i = 1; i < FX.maxDecals + 4; i += 1) {
+      fx.spawnWallImpact(new Vector3(i * 5, 5, 0), normal, 1);
+    }
+    fx.update(1.5, 1.5, new Vector3());
+    const remaining = scene.children.filter(
+      (child): child is Mesh => child instanceof Mesh,
+    );
+    expect(remaining).toHaveLength(FX.maxDecals);
+    expect(scene.children).toHaveLength(FX.maxDecals);
+    expect(remaining.map((m) => Math.round(m.position.x / 5))).toEqual(
+      Array.from({ length: FX.maxDecals }, (_, idx) => idx + 4),
+    );
+  });
+
+  it('scales wall-impact shake by distance to eyePos and ignores impacts beyond 30 m', () => {
+    const near = createFxSystem({ scene: new Scene(), makeCanvas: fakeCanvasFactory });
+    near.spawnWallImpact(new Vector3(0, 0, 0), new Vector3(0, 0, 1), 1);
+    expect(near.getShakeOffset().length()).toBeGreaterThan(0);
+
+    const far = createFxSystem({ scene: new Scene(), makeCanvas: fakeCanvasFactory });
+    far.update(0, 0, new Vector3(100, 0, 0));
+    far.spawnWallImpact(new Vector3(0, 0, 0), new Vector3(0, 0, 1), 1);
+    expect(far.getShakeOffset().length()).toBe(0);
+  });
+
+  it('expires the muzzle flash after 0.06 s of update without camera punch', () => {
+    const scene = new Scene();
+    const fx = createFxSystem({ scene, makeCanvas: fakeCanvasFactory });
+
+    fx.spawnMuzzleFlash(new Vector3(0, 1.4, -1), new Vector3(0, 0, -1));
+    expect(scene.children).toHaveLength(1);
+
+    fx.update(0.05, 0.05, new Vector3());
+    expect(scene.children).toHaveLength(1);
+
+    fx.update(0.011, 0.011, new Vector3());
+    expect(scene.children).toHaveLength(0);
+    expect(fx.getPunchOffset().length()).toBe(0);
   });
 });

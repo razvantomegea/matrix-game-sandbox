@@ -307,6 +307,36 @@ export function claimNearestCivilian(
   };
 }
 
+/** Returns a 'claimed' slot to 'walk' on a sidewalk ≥ CIVILIAN.spawnMinRadius from playerPos; no-op if id unknown or not claimed. */
+export function releaseCivilian(
+  system: CivilianSystem,
+  id: string,
+  world: World,
+  playerPos: Vector3,
+): void {
+  const agent = system.agents.find((a) => a.id === id);
+  if (agent?.state !== 'claimed') {
+    return;
+  }
+  const rng = rngs.get(system);
+  if (!rng) {
+    return;
+  }
+  const placed = placeOnPerimeter(
+    agent,
+    world,
+    playerPos,
+    rng,
+    CIVILIAN.spawnMinRadius,
+    RECYCLE_MAX_RADIUS,
+  );
+  if (!placed) {
+    placeOnPerimeter(agent, world, playerPos, rng, 0, CIVILIAN.activeRadius);
+  }
+  agent.state = 'walk';
+  agent.stateTimer = 0;
+}
+
 export function createCivilianCrowdRenderer(
   system: CivilianSystem,
   library: CharacterMaterialLibrary,

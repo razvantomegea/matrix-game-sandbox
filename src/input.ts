@@ -22,7 +22,7 @@ export interface CombatInput {
   kick: boolean;
   guard: boolean;
   stopBullets: boolean;
-  fireDummy: boolean;
+  debugBurst: boolean;
 }
 
 export interface InputOptions {
@@ -34,6 +34,7 @@ export interface InputOptions {
   onToggleDayNight?: () => void;
   onToggleRain?: () => void;
   onToggleColorGrade?: () => void;
+  onToggleCodeVision?: () => void;
 }
 
 export interface InputController {
@@ -63,7 +64,7 @@ export function createInput(options: InputOptions): InputController {
   let doubleTapQueued = false;
   let punchQueued = false;
   let kickQueued = false;
-  let fireDummyQueued = false;
+  let debugBurstQueued = false;
   let rightMouseHeld = false;
   let yawDeltaAcc = 0;
   let pitchDeltaAcc = 0;
@@ -131,13 +132,18 @@ export function createInput(options: InputOptions): InputController {
       return;
     }
 
+    if (e.code === 'KeyX') {
+      options.onToggleCodeVision?.();
+      return;
+    }
+
     if (e.code === 'KeyF') {
       kickQueued = true;
       return;
     }
 
     if (e.code === 'KeyT') {
-      fireDummyQueued = true;
+      debugBurstQueued = true;
     }
   }
 
@@ -179,7 +185,7 @@ export function createInput(options: InputOptions): InputController {
     doubleTapQueued = false;
     punchQueued = false;
     kickQueued = false;
-    fireDummyQueued = false;
+    debugBurstQueued = false;
     rightMouseHeld = false;
     yawDeltaAcc = 0;
     pitchDeltaAcc = 0;
@@ -214,12 +220,12 @@ export function createInput(options: InputOptions): InputController {
       kick: kickQueued,
       guard: rightMouseHeld,
       stopBullets: held.has('KeyE'),
-      fireDummy: fireDummyQueued,
+      debugBurst: debugBurstQueued,
     };
 
     punchQueued = false;
     kickQueued = false;
-    fireDummyQueued = false;
+    debugBurstQueued = false;
 
     return combat;
   }

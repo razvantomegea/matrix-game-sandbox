@@ -29,10 +29,13 @@
             <li>LMB — 4-hit Wing Chun combo · F or MMB — kick · RMB — guard / 180 ms Parry</li>
             <li>Q or CapsLock — Bullet Time · Hold E (in Bullet Time) — stop bullets</li>
             <li>V — FP / TP camera · N — Day / Night · R — Rain / Dry · G — Matrix / Natural color</li>
-            <li>T — dummy 3-round burst · H — toggle this panel</li>
+            <li>X — Code Vision · T — (dev) nearest Agent 3-round burst · H — toggle this panel</li>
           </ul>
         </section>
         <output id="stats" hidden></output>
+        <output id="threat"></output>
+        <div id="hit-arcs" aria-hidden="true"></div>
+        <div id="damage-flash" aria-hidden="true"></div>
       </div>
 
       <section id="start-screen">
@@ -41,6 +44,13 @@
           <h1>Matrix Sandbox</h1>
           <button id="jack-in" type="button">JACK IN</button>
           <p id="start-message" role="status"></p>
+        </div>
+      </section>
+
+      <section id="system-failure" hidden>
+        <div class="start-content">
+          <h1>SYSTEM FAILURE</h1>
+          <button id="re-enter" type="button">RE-ENTER THE MATRIX</button>
         </div>
       </section>
     </main>

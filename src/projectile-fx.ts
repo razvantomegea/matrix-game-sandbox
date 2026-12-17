@@ -1,9 +1,7 @@
 import {
   AdditiveBlending,
-  BoxGeometry,
   CylinderGeometry,
   DoubleSide,
-  Group,
   InstancedMesh,
   Matrix4,
   Mesh,
@@ -11,12 +9,10 @@ import {
   MeshStandardMaterial,
   Quaternion,
   type Scene,
-  SphereGeometry,
   TorusGeometry,
   Vector3,
 } from 'three';
-import type { DummyState } from './combat';
-import { COMBAT, PROJECTILE } from './config';
+import { CODE_VISION, PROJECTILE } from './config';
 import type { ProjectileSystem } from './projectiles';
 
 const MAX_RIPPLES = 56;
@@ -24,7 +20,7 @@ const RIPPLE_DURATION = 0.55;
 const BULLET_AXIS = new Vector3(0, 1, 0);
 const TORUS_AXIS = new Vector3(0, 0, 1);
 const ZERO_SCALE = new Vector3(0, 0, 0);
-const UNIT_SCALE = new Vector3(1, 1, 1);
+const TRACER_STRETCH = 5;
 
 interface RippleSlot {
   mesh: Mesh;
@@ -37,7 +33,7 @@ interface RippleSlot {
 export interface ProjectileFx {
   spawnRipple(pos: Vector3, dir: Vector3, slowIntensity: number): void;
   sync(system: ProjectileSystem, worldDt: number): void;
-  updateDummy(dummy: DummyState): void;
+  setTracerBlend(blend: number): void;
 }
 
 export function createProjectileFx(scene: Scene): ProjectileFx {
@@ -55,6 +51,7 @@ export function createProjectileFx(scene: Scene): ProjectileFx {
     PROJECTILE.maxCount,
   );
   bulletMesh.frustumCulled = false;
+  bulletMesh.layers.enable(CODE_VISION.layer);
   const hiddenMatrix = new Matrix4().compose(
     new Vector3(0, -100, 0),
     new Quaternion(),
@@ -90,59 +87,14 @@ export function createProjectileFx(scene: Scene): ProjectileFx {
     });
   }
 
-  const dummyGroup = new Group();
-  dummyGroup.position.set(0, 0, COMBAT.dummyZ);
-
-  const baseMat = new MeshStandardMaterial({
-    color: 0x1a221d,
-    roughness: 0.7,
-    metalness: 0.5,
-  });
-  const bodyMat = new MeshStandardMaterial({
-    color: 0x141d18,
-    emissive: 0x0b2a19,
-    emissiveIntensity: 0.35,
-    roughness: 0.55,
-    metalness: 0.2,
-  });
-  const visorMat = new MeshBasicMaterial({ color: 0x39ff88 });
-
-  const baseMesh = new Mesh(new CylinderGeometry(0.45, 0.52, 0.08, 16), baseMat);
-  baseMesh.position.y = 0.04;
-  baseMesh.receiveShadow = true;
-  dummyGroup.add(baseMesh);
-
-  const pivotGroup = new Group();
-  dummyGroup.add(pivotGroup);
-
-  const postMesh = new Mesh(new CylinderGeometry(0.06, 0.07, 0.9, 10), baseMat);
-  postMesh.position.y = 0.48;
-  postMesh.castShadow = true;
-  pivotGroup.add(postMesh);
-
-  const torsoMesh = new Mesh(new BoxGeometry(0.48, 0.72, 0.28), bodyMat);
-  torsoMesh.position.y = 1.22;
-  torsoMesh.castShadow = true;
-  pivotGroup.add(torsoMesh);
-
-  const headMesh = new Mesh(new SphereGeometry(0.16, 14, 12), bodyMat);
-  headMesh.position.y = 1.74;
-  headMesh.castShadow = true;
-  pivotGroup.add(headMesh);
-
-  const visorMesh = new Mesh(new BoxGeometry(0.24, 0.05, 0.06), visorMat);
-  visorMesh.position.set(0, 1.75, 0.14);
-  pivotGroup.add(visorMesh);
-
-  const armMesh = new Mesh(new BoxGeometry(0.11, 0.11, 0.52), baseMat);
-  armMesh.position.set(0.28, 1.42, 0.24);
-  armMesh.castShadow = true;
-  pivotGroup.add(armMesh);
-
-  scene.add(dummyGroup);
-
   const tmpMatrix = new Matrix4();
   const tmpQuat = new Quaternion();
+  const tracerScale = new Vector3(1, 1, 1);
+
+  function setTracerBlend(blend: number): void {
+    const clamped = Math.min(1, Math.max(0, blend));
+    tracerScale.set(1, 1 + TRACER_STRETCH * clamped, 1);
+  }
 
   function spawnRipple(pos: Vector3, dir: Vector3, slowIntensity: number): void {
     const slot = ripples[rippleCursor];
@@ -168,7 +120,7 @@ export function createProjectileFx(scene: Scene): ProjectileFx {
         continue;
       }
       tmpQuat.setFromUnitVectors(BULLET_AXIS, slot.dir);
-      tmpMatrix.compose(slot.pos, tmpQuat, UNIT_SCALE);
+      tmpMatrix.compose(slot.pos, tmpQuat, tracerScale);
       bulletMesh.setMatrixAt(i, tmpMatrix);
     }
     bulletMesh.instanceMatrix.needsUpdate = true;
@@ -189,21 +141,9 @@ export function createProjectileFx(scene: Scene): ProjectileFx {
     }
   }
 
-  function updateDummy(dummy: DummyState): void {
-    dummyGroup.position.copy(dummy.pos);
-    const displacementX = dummy.pos.x - dummy.anchor.x;
-    const displacementZ = dummy.pos.z - dummy.anchor.z;
-    pivotGroup.rotation.x = Math.max(-0.55, Math.min(0.55, displacementZ * 0.35));
-    pivotGroup.rotation.z = Math.max(-0.55, Math.min(0.55, -displacementX * 0.35));
-
-    const flash = dummy.hitFlashTimer > 0 ? dummy.hitFlashTimer / 0.18 : 0;
-    bodyMat.emissive.setHex(flash > 0 ? 0x6dffaa : 0x0b2a19);
-    bodyMat.emissiveIntensity = 0.35 + flash * 1.6;
-  }
-
   return {
     spawnRipple,
     sync,
-    updateDummy,
+    setTracerBlend,
   };
 }

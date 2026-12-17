@@ -2,7 +2,7 @@ import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { buildWorld } from './collision';
 import { createCombatState, evaluateIncomingHit } from './combat';
-import { PROJECTILE } from './config';
+import { COMBAT, PROJECTILE } from './config';
 import {
   activeProjectileCount,
   canStopBullets,
@@ -166,5 +166,53 @@ describe('projectile pool, collisions, and parry dispatch', () => {
       });
     }
     expect(inCone.state).toBe('dead');
+  });
+
+  it('reports per-slot damage on player hit and defaults to COMBAT.bulletDamage', () => {
+    const world = buildWorld([], 40);
+    const playerPos = new Vector3(0, 0, 0);
+    const hits: number[] = [];
+
+    const custom = createProjectileSystem();
+    spawnProjectile(
+      custom,
+      new Vector3(0, 1.4, -2),
+      new Vector3(0, 0, 1),
+      PROJECTILE.speed,
+      0.14,
+    );
+    for (let i = 0; i < 30; i += 1) {
+      updateProjectiles(custom, {
+        worldDt: 0.02,
+        realDt: 0.02,
+        world,
+        playerPos,
+        playerForward: new Vector3(0, 0, -1),
+        freezeActive: false,
+        onPlayerHit: (hit) => {
+          hits.push(hit.damage);
+        },
+      });
+    }
+    expect(hits).toEqual([0.14]);
+
+    const defaults = createProjectileSystem();
+    const slot = spawnProjectile(defaults, new Vector3(0, 1.4, -2), new Vector3(0, 0, 1));
+    expect(slot.damage).toBe(COMBAT.bulletDamage);
+    hits.length = 0;
+    for (let i = 0; i < 30; i += 1) {
+      updateProjectiles(defaults, {
+        worldDt: 0.02,
+        realDt: 0.02,
+        world,
+        playerPos,
+        playerForward: new Vector3(0, 0, -1),
+        freezeActive: false,
+        onPlayerHit: (hit) => {
+          hits.push(hit.damage);
+        },
+      });
+    }
+    expect(hits).toEqual([COMBAT.bulletDamage]);
   });
 });

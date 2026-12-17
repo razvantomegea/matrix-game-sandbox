@@ -4,6 +4,7 @@ import {
   Group,
   type Material,
   MathUtils,
+  type Object3D,
   Quaternion,
   type Texture,
   type Vector3,
@@ -58,6 +59,8 @@ export interface HumanoidPoseInput {
   stoppingBullets?: boolean;
   lookUp?: boolean;
   panicking?: boolean;
+  aiming?: boolean;
+  staggered?: boolean;
 }
 
 export interface HumanoidActor {
@@ -79,6 +82,10 @@ const PANEL_SCALE = [1, 0.85, 0.85] as const;
 const SPLAY_SIGN = [0, -1, 1] as const;
 const POSE_EASE = 16;
 const STRIKE_EASE = 30;
+const AIM_PITCH_LIMIT = 0.8;
+const AIM_CHEST_TURN = 0.25;
+const STAGGER_LEAN = 0.35;
+const STAGGER_ARM_SPREAD = 0.6;
 
 type Euler3 = [number, number, number];
 type JointKey = Exclude<keyof ProceduralHumanoidJoints, 'root' | 'coatPanels'>;
@@ -322,6 +329,20 @@ function solvePose(
     }
   }
 
+  if (input.aiming) {
+    const aimPitch = MathUtils.clamp(input.pitch, -AIM_PITCH_LIMIT, AIM_PITCH_LIMIT);
+    set(pose.rightArm, Math.PI / 2 + aimPitch, 0, 0.08);
+    set(pose.rightForeArm, 0);
+    pose.chest[1] = AIM_CHEST_TURN;
+  }
+
+  if (input.staggered) {
+    pose.spine[0] = STAGGER_LEAN;
+    pose.chest[0] = STAGGER_LEAN;
+    set(pose.leftArm, 0, 0, -STAGGER_ARM_SPREAD);
+    set(pose.rightArm, 0, 0, STAGGER_ARM_SPREAD);
+  }
+
   if (input.bulletTimeActive) {
     pose.spine[0] += 0.12 + 0.3 * MathUtils.clamp(-forwardMove, 0, 1);
   }
@@ -417,6 +438,7 @@ export function createHumanoidActor(options: {
   loadedAsset?: LoadedCharacterAsset;
   envMap?: Texture | null;
   envIntensity?: number;
+  attachments?: { head?: Object3D[]; rightHand?: Object3D[] };
 }): HumanoidActor {
   const height = options.height ?? BASE_HEIGHT;
   const root = new Group();
@@ -451,6 +473,17 @@ export function createHumanoidActor(options: {
       hasSunglasses: options.hasSunglasses ?? false,
     });
     body.add(joints.root);
+  }
+
+  const attachmentHosts = {
+    head: joints?.head ?? bones.head,
+    rightHand: joints?.rightForeArm ?? bones.rightForeArm,
+  };
+  for (const slot of ['head', 'rightHand'] as const) {
+    const host = attachmentHosts[slot];
+    const items = options.attachments?.[slot] ?? [];
+    // `Object3D.add()` with no arguments logs a console error.
+    if (host && items.length > 0) host.add(...items);
   }
 
   const restQuats = new Map<string, Quaternion>();

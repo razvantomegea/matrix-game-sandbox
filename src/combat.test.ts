@@ -1,20 +1,15 @@
 import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import {
-  applyHitToDummy,
   createCombatState,
-  createDummyState,
-  dummyAsTarget,
   evaluateIncomingHit,
-  type HitEvent,
+  type MeleeTarget,
   strikeEnvelope,
   sweepMeleeHit,
   tickHitStop,
-  triggerDummyBurst,
   updateCombat,
-  updateDummy,
 } from './combat';
-import { COMBAT, PROJECTILE } from './config';
+import { COMBAT } from './config';
 import type { CombatInput } from './input';
 
 const NO_INPUT: CombatInput = {
@@ -22,7 +17,7 @@ const NO_INPUT: CombatInput = {
   kick: false,
   guard: false,
   stopBullets: false,
-  fireDummy: false,
+  debugBurst: false,
 };
 
 function stepCombat(
@@ -37,7 +32,7 @@ function stepCombat(
     ...input,
     punch: false,
     kick: false,
-    fireDummy: false,
+    debugBurst: false,
   };
   while (remaining > 1e-6) {
     const dt = Math.min(step, remaining);
@@ -223,10 +218,11 @@ describe('parry, hit-stop, counter window, and health regen', () => {
   });
 });
 
-describe('sweepMeleeHit and street dummy', () => {
+describe('sweepMeleeHit', () => {
   it('hits targets inside forward cone and range, missing behind or out-of-range targets', () => {
-    const dummy = createDummyState();
-    const targets = [dummyAsTarget(dummy)];
+    const targets: MeleeTarget[] = [
+      { id: 'target', pos: new Vector3(0, 0, -8), radius: 0.45, height: 1.8 },
+    ];
 
     const inRangeHit = sweepMeleeHit({
       playerPos: new Vector3(0, 0, -5.8),
@@ -238,7 +234,7 @@ describe('sweepMeleeHit and street dummy', () => {
       targets,
     });
     expect(inRangeHit).not.toBeNull();
-    expect(inRangeHit?.targetId).toBe('dummy');
+    expect(inRangeHit?.targetId).toBe('target');
     expect(inRangeHit?.counter).toBe(true);
     expect(inRangeHit?.damage).toBeCloseTo(
       COMBAT.punchDamage * COMBAT.counterDamageMultiplier,
@@ -266,57 +262,5 @@ describe('sweepMeleeHit and street dummy', () => {
       targets,
     });
     expect(farMiss).toBeNull();
-  });
-
-  it('applies stronger kick knockback to the dummy at (0, 0, -8), springs back, and fires a 3-round burst', () => {
-    const state = createCombatState();
-    const punchDummy = createDummyState();
-    const kickDummy = createDummyState();
-    expect(punchDummy.pos).toEqual(new Vector3(0, 0, -8));
-
-    const hits: HitEvent[] = [];
-    const runStrike = (
-      kind: 'punch' | 'kick',
-      dummy: ReturnType<typeof createDummyState>,
-    ) => {
-      const total = 0.25;
-      let t = 0;
-      let first = true;
-      while (t < total) {
-        updateCombat(state, first ? { ...NO_INPUT, [kind]: true } : NO_INPUT, 1 / 120, {
-          playerPos: new Vector3(0, 0, -5.8),
-          yaw: 0,
-          pitch: 0,
-          targets: [dummyAsTarget(dummy)],
-          onHit: (hit) => {
-            hits.push(hit);
-            applyHitToDummy(dummy, hit);
-          },
-        });
-        updateDummy(dummy, 1 / 120);
-        first = false;
-        t += 1 / 120;
-      }
-    };
-
-    runStrike('punch', punchDummy);
-    stepCombat(state, 0.3);
-    runStrike('kick', kickDummy);
-
-    expect(hits).toHaveLength(2);
-    expect(kickDummy.pos.z).toBeLessThan(punchDummy.pos.z);
-    expect(kickDummy.pos.z).toBeLessThan(-8.4);
-
-    for (let i = 0; i < 480; i += 1) {
-      updateDummy(kickDummy, 1 / 120);
-    }
-    expect(kickDummy.pos.distanceTo(new Vector3(0, 0, -8))).toBeLessThan(0.05);
-
-    const shots: Vector3[] = [];
-    triggerDummyBurst(kickDummy);
-    for (let i = 0; i < 60; i += 1) {
-      updateDummy(kickDummy, 0.01, (muzzlePos) => shots.push(muzzlePos));
-    }
-    expect(shots).toHaveLength(PROJECTILE.burstCount);
   });
 });

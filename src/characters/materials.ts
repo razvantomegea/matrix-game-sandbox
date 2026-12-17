@@ -24,6 +24,7 @@ export interface HumanoidMaterialSet {
 
 export interface CharacterMaterialLibrary {
   neo: HumanoidMaterialSet;
+  agent: HumanoidMaterialSet;
   civilianPresets: HumanoidMaterialSet[];
   setEnvironment(envMap: Texture | null, envIntensity: number): void;
 }
@@ -55,6 +56,16 @@ const NEO_PALETTE: Palette = {
   accent: 0x050505,
   leather: 0x0f1311,
   hair: 0x0b0907,
+};
+
+const AGENT_PALETTE: Palette = {
+  skin: 0xd2a187,
+  coat: 0x16181b,
+  trouser: 0x16181b,
+  shirt: 0xeceeea,
+  accent: 0x0b0c0d,
+  leather: 0x0a0a0a,
+  hair: 0x2a2018,
 };
 
 const CIVILIAN_PALETTES: Palette[] = [
@@ -201,18 +212,19 @@ function createMaterialSet(detail: DetailSet, palette: Palette): HumanoidMateria
 export function createCharacterMaterialLibrary(seed = 1): CharacterMaterialLibrary {
   const detail = createDetailSet(seed);
   const neo = createMaterialSet(detail, NEO_PALETTE);
+  const agent = createMaterialSet(detail, AGENT_PALETTE);
   const civilianPresets = CIVILIAN_PALETTES.map((palette) =>
     createMaterialSet(detail, palette),
   );
 
   function setEnvironment(envMap: Texture | null, envIntensity: number): void {
-    for (const set of [neo, ...civilianPresets]) {
+    for (const set of [neo, agent, ...civilianPresets]) {
       set.glasses.envMap = envMap;
       set.glasses.envMapIntensity = GLASSES_ENV_BOOST * envIntensity;
     }
   }
 
-  return { neo, civilianPresets, setEnvironment };
+  return { neo, agent, civilianPresets, setEnvironment };
 }
 
 export function upgradeLoadedModelMaterials(

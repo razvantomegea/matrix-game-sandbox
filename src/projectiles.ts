@@ -17,6 +17,7 @@ export interface ProjectileSlot {
   rippleAcc: number;
   jitterPhase: number;
   whizzed: boolean;
+  damage: number;
 }
 
 export interface ProjectileSystem {
@@ -60,6 +61,7 @@ export function createProjectileSystem(): ProjectileSystem {
       rippleAcc: 0,
       jitterPhase: (i + 1) * 1.618,
       whizzed: false,
+      damage: COMBAT.bulletDamage,
     });
   }
   return { slots, wasFreezing: false };
@@ -89,7 +91,8 @@ export function spawnProjectile(
   sys: ProjectileSystem,
   origin: Vector3,
   direction: Vector3,
-  speed = PROJECTILE.speed,
+  speed: number = PROJECTILE.speed,
+  damage: number = COMBAT.bulletDamage,
 ): ProjectileSlot {
   let chosen = sys.slots[0];
   if (!chosen) {
@@ -119,6 +122,7 @@ export function spawnProjectile(
   chosen.age = 0;
   chosen.rippleAcc = 0;
   chosen.whizzed = false;
+  chosen.damage = damage;
   return chosen;
 }
 
@@ -266,7 +270,7 @@ export function updateProjectiles(
       opts.onPlayerHit?.(
         {
           kind: 'bullet',
-          damage: COMBAT.bulletDamage,
+          damage: slot.damage,
           origin: slot.origin.clone(),
           dir: slot.dir.clone(),
         },

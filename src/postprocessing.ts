@@ -21,6 +21,7 @@ import { FullScreenQuad, Pass } from 'three/examples/jsm/postprocessing/Pass.js'
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { CodeVisionPass } from './code-vision';
 import { POST } from './config';
 import type { FirstPersonRig } from './rig';
 
@@ -47,6 +48,8 @@ export interface PostProcessorOptions {
   camera: PerspectiveCamera;
   rig: FirstPersonRig;
   getExcludedFromGtao: () => Object3D[];
+  getExcludedFromCodeVision?: () => Object3D[];
+  isNeoVisible?: () => boolean;
 }
 
 export interface PostProcessor {
@@ -54,6 +57,7 @@ export interface PostProcessor {
   toggleColorGrade(): ColorGradeMode;
   setDayBlend(dayBlend: number): void;
   setOverlayEnabled(enabled: boolean): void;
+  setCodeVision(blend: number, timeSec: number): void;
   reportMedianFps(medianFps: number, statsClockSec: number, sampleCount: number): number;
   resize(width: number, height: number, pixelRatio: number): void;
   render(dt: number): void;
@@ -284,8 +288,17 @@ export class OverlayCompositePass extends Pass {
 }
 
 export function createPostProcessor(options: PostProcessorOptions): PostProcessor {
-  const { renderer, scene, camera, rig, getExcludedFromGtao } = options;
+  const {
+    renderer,
+    scene,
+    camera,
+    rig,
+    getExcludedFromGtao,
+    getExcludedFromCodeVision = () => [],
+    isNeoVisible = () => false,
+  } = options;
   const state = createPostProcessingState();
+  let codeVisionBlend = 0;
 
   const format = selectComposerTargetFormat({
     maxSamples: renderer.capabilities.maxSamples,
@@ -313,6 +326,13 @@ export function createPostProcessor(options: PostProcessorOptions): PostProcesso
     physicalHeight,
     getExcludedFromGtao,
   );
+  const codeVisionPass = new CodeVisionPass(
+    scene,
+    camera,
+    getExcludedFromCodeVision,
+    isNeoVisible,
+  );
+  codeVisionPass.enabled = false;
   const overlayPass = new OverlayCompositePass(rig, format);
   const bloomPass = new UnrealBloomPass(
     new Vector2(physicalWidth, physicalHeight),
@@ -334,7 +354,15 @@ export function createPostProcessor(options: PostProcessorOptions): PostProcesso
   });
   const gradePass = new ShaderPass(gradeMaterial);
 
-  const passes = [renderPass, gtaoPass, overlayPass, bloomPass, outputPass, gradePass];
+  const passes = [
+    renderPass,
+    gtaoPass,
+    codeVisionPass,
+    overlayPass,
+    bloomPass,
+    outputPass,
+    gradePass,
+  ];
   for (const pass of passes) composer.addPass(pass);
 
   function toggleColorGrade(): ColorGradeMode {
@@ -349,13 +377,20 @@ export function createPostProcessor(options: PostProcessorOptions): PostProcesso
     overlayPass.enabled = enabled;
   }
 
+  function setCodeVision(blend: number, timeSec: number): void {
+    codeVisionBlend = blend;
+    codeVisionPass.blend = blend;
+    codeVisionPass.timeSec = timeSec;
+    codeVisionPass.enabled = blend > 1e-3;
+  }
+
   function reportMedianFps(
     medianFps: number,
     statsClockSec: number,
     sampleCount: number,
   ): number {
     evaluatePerformanceFallback(state, medianFps, statsClockSec, sampleCount);
-    gtaoPass.enabled = state.gtaoEnabled;
+    gtaoPass.enabled = state.gtaoEnabled && codeVisionBlend < 0.999;
     return state.rainScale;
   }
 
@@ -370,7 +405,7 @@ export function createPostProcessor(options: PostProcessorOptions): PostProcesso
   function render(dt: number): void {
     stepPostProcessingState(state, dt);
     gradeUniforms.gradeBlend.value = state.gradeBlend;
-    gtaoPass.enabled = state.gtaoEnabled;
+    gtaoPass.enabled = state.gtaoEnabled && codeVisionBlend < 0.999;
     composer.render(dt);
   }
 
@@ -384,6 +419,7 @@ export function createPostProcessor(options: PostProcessorOptions): PostProcesso
     toggleColorGrade,
     setDayBlend,
     setOverlayEnabled,
+    setCodeVision,
     reportMedianFps,
     resize,
     render,

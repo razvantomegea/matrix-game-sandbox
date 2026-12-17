@@ -137,6 +137,33 @@ export function resolveCollisions(w: World, pos: Vector3, radius: number): Vecto
   return pos;
 }
 
+export interface WallSlam {
+  normal: Vector3;
+  speed: number;
+}
+
+/** pre/post = position before/after resolveCollisions; returns null when no horizontal push-out or into-wall speed < threshold. */
+export function detectWallSlam(
+  pre: Vector3,
+  post: Vector3,
+  vel: Vector3,
+  threshold: number,
+): WallSlam | null {
+  const pushX = post.x - pre.x;
+  const pushZ = post.z - pre.z;
+  const pushLen = Math.hypot(pushX, pushZ);
+  if (pushLen < 1e-4) {
+    return null;
+  }
+  const nx = pushX / pushLen;
+  const nz = pushZ / pushLen;
+  const into = -(vel.x * nx + vel.z * nz);
+  if (into < threshold) {
+    return null;
+  }
+  return { normal: new Vector3(nx, 0, nz), speed: into };
+}
+
 export interface RaycastHit {
   t: number;
   point: Vector3;

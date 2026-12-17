@@ -1,6 +1,6 @@
 # Matrix Sandbox
 
-First-person, rainy, procedurally generated night-time Manhattan. Phase 1: movement, flight, Bullet Time. No combat.
+Rainy, procedurally generated night-time Manhattan. Phases 1–3: movement, flight, Bullet Time, combat, Agents, death/reset, Code Vision.
 
 ## Run
 
@@ -24,6 +24,11 @@ pnpm prerelease  # pnpm check && pnpm build && pnpm test:e2e
 | Space, Space (within 280 ms) | Toggle flight                             |
 | Space / C (flight)           | Ascend / descend                          |
 | Q or CapsLock                | Bullet Time                               |
+| LMB / F or MMB / RMB         | Punch / kick / guard-parry                |
+| E (with Bullet Time)         | Freeze bullets in the forward cone        |
+| X                            | Code Vision                               |
+| V / N / R / G                | Camera / Day-Night / Rain / Color grade   |
+| T (dev builds)               | Nearest Agent 3-round burst               |
 | H                            | Show or hide controls                     |
 
 Behavior, contracts and decisions: [docs/specs/matrix-sandbox.md](docs/specs/matrix-sandbox.md).

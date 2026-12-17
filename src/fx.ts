@@ -39,7 +39,19 @@ const BOOM_BASE_AHEAD = 2;
 const SPARK_COUNT = 32;
 const SPARK_SECONDS = 0.28;
 const PUNCH_DECAY_LAMBDA = 16;
+const MUZZLE_FLASH_SECONDS = 0.06;
+const MUZZLE_FLASH_OPACITY = 0.95;
+const MUZZLE_FLASH_START_SCALE = 0.5;
+const MUZZLE_FLASH_END_SCALE = 0.9;
+const MUZZLE_FLASH_AHEAD = 0.1;
+const WALL_SHAKE_BASE = 0.5;
+const WALL_SHAKE_RANGE = 30;
+const WALL_DECAL_BASE_SCALE = 1.5;
+const WALL_DECAL_STRENGTH_SCALE = 1.5;
+const WALL_DUST_END_SCALE = DUST_END_SCALE * 0.6;
+const DECAL_OFFSET = 0.03;
 const CONE_AXIS = new Vector3(0, 1, 0);
+const UP = new Vector3(0, 1, 0);
 
 interface TimedEffect {
   object: Mesh | Points;
@@ -50,6 +62,7 @@ interface TimedEffect {
   age: number;
   duration: number;
   coneDir?: Vector3;
+  billboard?: boolean;
 }
 
 interface DecalEntry {
@@ -62,6 +75,8 @@ export type SparkKind = 'parry' | 'impact';
 export interface FxSystem {
   onEvent(e: GameEvent): void;
   spawnSparks(pos: Vector3, kind: SparkKind): void;
+  spawnMuzzleFlash(pos: Vector3, dir: Vector3): void;
+  spawnWallImpact(pos: Vector3, normal: Vector3, strength: number): void;
   addCameraPunch(offset: Vector3): void;
   update(worldDt: number, realDt: number, eyePos: Vector3): void;
   getShakeOffset(): Vector3;
@@ -88,6 +103,61 @@ function createCraterTexture(makeCanvas: CanvasFactory): CanvasTexture<CanvasLik
   gradient.addColorStop(0, 'rgba(0,0,0,0.9)');
   gradient.addColorStop(0.6, 'rgba(10,30,18,0.6)');
   gradient.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, size, size);
+  return new CanvasTexture(canvas);
+}
+
+function createCrackTexture(makeCanvas: CanvasFactory): CanvasTexture<CanvasLike> {
+  const size = 256;
+  const canvas = makeCanvas(size);
+  const ctx = get2dContext(canvas);
+  const gradient = ctx.createRadialGradient(
+    size / 2,
+    size / 2,
+    4,
+    size / 2,
+    size / 2,
+    size / 2,
+  );
+  gradient.addColorStop(0, 'rgba(0,0,0,0.75)');
+  gradient.addColorStop(0.5, 'rgba(8,24,14,0.3)');
+  gradient.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, size, size);
+  ctx.fillStyle = 'rgba(0,0,0,0.85)';
+  const mid = size / 2;
+  const arms: [number, number, number, number][] = [
+    [mid - 100, mid - 1, 100, 2],
+    [mid, mid - 1, 90, 2],
+    [mid - 1, mid - 110, 2, 110],
+    [mid - 1, mid, 2, 85],
+    [mid - 100, mid - 40, 40, 2],
+    [mid + 50, mid + 30, 45, 2],
+    [mid - 40, mid + 60, 2, 40],
+    [mid + 35, mid - 80, 2, 45],
+  ];
+  for (const [x, y, w, h] of arms) {
+    ctx.fillRect(x, y, w, h);
+  }
+  return new CanvasTexture(canvas);
+}
+
+function createFlashTexture(makeCanvas: CanvasFactory): CanvasTexture<CanvasLike> {
+  const size = 64;
+  const canvas = makeCanvas(size);
+  const ctx = get2dContext(canvas);
+  const gradient = ctx.createRadialGradient(
+    size / 2,
+    size / 2,
+    0,
+    size / 2,
+    size / 2,
+    size / 2,
+  );
+  gradient.addColorStop(0, 'rgba(255,255,255,1)');
+  gradient.addColorStop(0.35, 'rgba(255,230,150,0.7)');
+  gradient.addColorStop(1, 'rgba(255,200,80,0)');
   ctx.fillStyle = gradient;
   ctx.fillRect(0, 0, size, size);
   return new CanvasTexture(canvas);
@@ -129,6 +199,10 @@ export function createFxSystem(options: FxOptions): FxSystem {
   const punchOffset = new Vector3();
 
   const craterTexture = createCraterTexture(makeCanvas);
+  const crackTexture = createCrackTexture(makeCanvas);
+  const flashTexture = createFlashTexture(makeCanvas);
+  const flashGeometry = new PlaneGeometry(1, 1);
+  const lastEye = new Vector3();
   const decalGeometry = new PlaneGeometry(1, 1);
   decalGeometry.rotateX(-Math.PI / 2);
   const ringGeometry = new TorusGeometry(1, 0.08, 8, 48);
@@ -158,7 +232,11 @@ export function createFxSystem(options: FxOptions): FxSystem {
     });
   }
 
-  function spawnDust(pos: Vector3): void {
+  function spawnDust(
+    pos: Vector3,
+    normal?: Vector3,
+    endScale: number = DUST_END_SCALE,
+  ): void {
     const material = new PointsMaterial({
       color: 0x9fffd0,
       size: 0.35,
@@ -167,13 +245,16 @@ export function createFxSystem(options: FxOptions): FxSystem {
     });
     const points = new Points(dustGeometry, material);
     points.position.copy(pos);
+    if (normal) {
+      points.quaternion.setFromUnitVectors(UP, normal);
+    }
     scene.add(points);
     timed.push({
       object: points,
       material,
       opacity: DUST_OPACITY,
       fromScale: 1,
-      toScale: DUST_END_SCALE,
+      toScale: endScale,
       age: 0,
       duration: DUST_SECONDS,
     });
@@ -205,15 +286,21 @@ export function createFxSystem(options: FxOptions): FxSystem {
     });
   }
 
-  function spawnDecal(pos: Vector3, strength: number): void {
+  function spawnOrientedDecal(
+    pos: Vector3,
+    normal: Vector3,
+    size: number,
+    map: CanvasTexture<CanvasLike>,
+  ): void {
     const material = new MeshBasicMaterial({
-      map: craterTexture,
+      map,
       transparent: true,
       depthWrite: false,
     });
     const mesh = new Mesh(decalGeometry, material);
-    mesh.position.set(pos.x, pos.y + 0.03, pos.z);
-    mesh.scale.setScalar(6 + strength * 4);
+    mesh.quaternion.setFromUnitVectors(UP, normal);
+    mesh.position.copy(pos).addScaledVector(normal, DECAL_OFFSET);
+    mesh.scale.setScalar(size);
     scene.add(mesh);
     decals.push({ mesh, material });
     while (decals.length > FX.maxDecals) {
@@ -223,6 +310,53 @@ export function createFxSystem(options: FxOptions): FxSystem {
         oldest.material.dispose();
       }
     }
+  }
+
+  function spawnDecal(pos: Vector3, strength: number): void {
+    spawnOrientedDecal(pos, UP, 6 + strength * 4, craterTexture);
+  }
+
+  function spawnMuzzleFlash(pos: Vector3, dir: Vector3): void {
+    const material = new MeshBasicMaterial({
+      map: flashTexture,
+      color: 0xfff2b0,
+      transparent: true,
+      opacity: MUZZLE_FLASH_OPACITY,
+      blending: AdditiveBlending,
+      side: DoubleSide,
+      depthWrite: false,
+    });
+    const mesh = new Mesh(flashGeometry, material);
+    mesh.position.copy(pos);
+    if (dir.lengthSq() > 0) {
+      mesh.position.addScaledVector(dir.clone().normalize(), MUZZLE_FLASH_AHEAD);
+    }
+    mesh.lookAt(lastEye);
+    mesh.scale.setScalar(MUZZLE_FLASH_START_SCALE);
+    scene.add(mesh);
+    timed.push({
+      object: mesh,
+      material,
+      opacity: MUZZLE_FLASH_OPACITY,
+      fromScale: MUZZLE_FLASH_START_SCALE,
+      toScale: MUZZLE_FLASH_END_SCALE,
+      age: 0,
+      duration: MUZZLE_FLASH_SECONDS,
+      billboard: true,
+    });
+  }
+
+  function spawnWallImpact(pos: Vector3, normal: Vector3, strength: number): void {
+    const unitNormal = normal.lengthSq() > 0 ? normal.clone().normalize() : UP.clone();
+    spawnOrientedDecal(
+      pos,
+      unitNormal,
+      WALL_DECAL_BASE_SCALE + strength * WALL_DECAL_STRENGTH_SCALE,
+      crackTexture,
+    );
+    spawnDust(pos, unitNormal, WALL_DUST_END_SCALE);
+    const falloff = Math.max(0, 1 - pos.distanceTo(lastEye) / WALL_SHAKE_RANGE);
+    shakeAmplitude = Math.max(shakeAmplitude, WALL_SHAKE_BASE * strength * falloff);
   }
 
   function spawnSparks(pos: Vector3, kind: SparkKind): void {
@@ -281,6 +415,7 @@ export function createFxSystem(options: FxOptions): FxSystem {
   }
 
   function update(worldDt: number, realDt: number, eyePos: Vector3): void {
+    lastEye.copy(eyePos);
     for (let i = timed.length - 1; i >= 0; i -= 1) {
       const item = timed[i];
       if (!item) continue;
@@ -288,6 +423,9 @@ export function createFxSystem(options: FxOptions): FxSystem {
       const t = Math.min(1, item.age / item.duration);
       const scale = Math.max(0.01, item.fromScale + (item.toScale - item.fromScale) * t);
       item.object.scale.setScalar(scale);
+      if (item.billboard) {
+        item.object.lookAt(eyePos);
+      }
       if (item.coneDir) {
         item.object.position
           .copy(eyePos)
@@ -324,6 +462,8 @@ export function createFxSystem(options: FxOptions): FxSystem {
   return {
     onEvent,
     spawnSparks,
+    spawnMuzzleFlash,
+    spawnWallImpact,
     addCameraPunch,
     update,
     getShakeOffset,

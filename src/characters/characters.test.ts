@@ -25,6 +25,7 @@ import {
   createCivilianCrowdRenderer,
   createCivilianSystem,
   notifyCivilianHazard,
+  releaseCivilian,
   updateCivilians,
 } from './civilians';
 import {
@@ -123,6 +124,15 @@ describe('character materials', () => {
     library.setEnvironment(null, 1);
     expect(library.neo.glasses.envMap).toBeNull();
   });
+
+  it('exposes an agent set with a white shirt and environment-mapped glasses', () => {
+    const library = createCharacterMaterialLibrary();
+    expect(library.agent.shirt.color.getHex()).toBe(0xeceeea);
+
+    const envMap = new Texture();
+    library.setEnvironment(envMap, 1);
+    expect(library.agent.glasses.envMap).toBe(envMap);
+  });
 });
 
 describe('stepCoatPhysics', () => {
@@ -194,6 +204,14 @@ describe('humanoid actor', () => {
     expect(actor.usingGlb).toBe(false);
   });
 
+  it('builds without attachments without logging a console error', () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const library = createCharacterMaterialLibrary();
+    createHumanoidActor({ materials: library.neo });
+    expect(errorSpy).not.toHaveBeenCalled();
+    errorSpy.mockRestore();
+  });
+
   it('stays upright on the ground and animates a punch without throwing', () => {
     const library = createCharacterMaterialLibrary();
     const actor = createHumanoidActor({ materials: library.neo });
@@ -240,6 +258,46 @@ describe('humanoid actor', () => {
     const idleLean = sampleSpinePitch(0);
     const backLean = sampleSpinePitch(-1);
     expect(backLean).toBeGreaterThan(idleLean + 0.05);
+  });
+
+  it('parents head attachments inside the actor root', () => {
+    const library = createCharacterMaterialLibrary();
+    const marker = new Object3D();
+    const actor = createHumanoidActor({
+      materials: library.agent,
+      attachments: { head: [marker] },
+    });
+
+    expect(marker.parent).not.toBeNull();
+    let ancestor: Object3D | null = marker.parent;
+    while (ancestor && ancestor !== actor.root) ancestor = ancestor.parent;
+    expect(ancestor).toBe(actor.root);
+  });
+
+  it('raises and extends the attached right hand only while aiming', () => {
+    const library = createCharacterMaterialLibrary();
+    const sampleProbe = (aiming: boolean): Vector3 => {
+      const probe = new Object3D();
+      const actor = createHumanoidActor({
+        materials: library.agent,
+        attachments: { rightHand: [probe] },
+      });
+      const input = flightInput({
+        pos: new Vector3(0, 0, 0),
+        yaw: 0,
+        mode: 'ground',
+        horizontalSpeed: 0,
+        aiming,
+      });
+      for (let i = 0; i < 60; i += 1) actor.update(1 / 60, input);
+      actor.root.updateMatrixWorld(true);
+      return probe.getWorldPosition(new Vector3());
+    };
+
+    const aimed = sampleProbe(true);
+    expect(aimed.y).toBeGreaterThanOrEqual(1.25);
+    expect(aimed.z).toBeLessThan(-0.3);
+    expect(sampleProbe(false).y).toBeLessThan(1.1);
   });
 
   it('isolates shadow-only to Neo materials and restores visible', () => {
@@ -409,6 +467,33 @@ describe('civilians', () => {
     expect(first.pos.equals(before)).toBe(true);
 
     expect(claimNearestCivilian(system, new Vector3(0, 5000, 0), 10)).toBeNull();
+  });
+
+  it('releaseCivilian returns a claimed slot to walk outside boxes and far from the player', () => {
+    const system = createCivilianSystem(world);
+    const first = system.agents[0];
+    if (!first) throw new Error('missing agent');
+    const claimed = claimNearestCivilian(system, first.pos, 1);
+    expect(claimed).not.toBeNull();
+
+    releaseCivilian(system, first.id, world, player);
+    expect(first.state).toBe('walk');
+    expect(first.pos.distanceTo(player)).toBeGreaterThanOrEqual(CIVILIAN.spawnMinRadius);
+    for (const box of world.boxes) {
+      const inside =
+        first.pos.x >= box.minX &&
+        first.pos.x <= box.maxX &&
+        first.pos.z >= box.minZ &&
+        first.pos.z <= box.maxZ;
+      expect(inside).toBe(false);
+    }
+
+    const beforeUnknown = system.agents.map((a) => a.state);
+    expect(() => releaseCivilian(system, 'missing-id', world, player)).not.toThrow();
+    expect(system.agents.map((a) => a.state)).toEqual(beforeUnknown);
+
+    const reclaim = claimNearestCivilian(system, first.pos, 1);
+    expect(reclaim?.id).toBe(first.id);
   });
 
   it('crowd renderer hides claimed civilians and drives actors from agents', () => {

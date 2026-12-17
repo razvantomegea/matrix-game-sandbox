@@ -1,6 +1,5 @@
 import { MathUtils, Vector3 } from 'three';
-import { resolveCollisions, type World } from './collision';
-import { COMBAT, PLAYER, PROJECTILE } from './config';
+import { COMBAT, PLAYER } from './config';
 import type { CombatInput } from './input';
 
 export type CombatAction = 'idle' | 'punch' | 'kick' | 'guard';
@@ -86,17 +85,6 @@ export function strikeEnvelope(state: CombatState): number {
   return 0;
 }
 
-export interface DummyState {
-  id: string;
-  anchor: Vector3;
-  pos: Vector3;
-  vel: Vector3;
-  hitFlashTimer: number;
-  burstRemaining: number;
-  burstTimer: number;
-  totalHits: number;
-}
-
 export function createCombatState(): CombatState {
   return {
     action: 'idle',
@@ -120,78 +108,6 @@ export function createCombatState(): CombatState {
     health: 1,
     timeSinceDamage: COMBAT.regenDelaySec,
   };
-}
-
-export function createDummyState(
-  spawnPos = new Vector3(0, 0, COMBAT.dummyZ),
-): DummyState {
-  return {
-    id: 'dummy',
-    anchor: spawnPos.clone(),
-    pos: spawnPos.clone(),
-    vel: new Vector3(0, 0, 0),
-    hitFlashTimer: 0,
-    burstRemaining: 0,
-    burstTimer: 0,
-    totalHits: 0,
-  };
-}
-
-export function dummyAsTarget(dummy: DummyState): MeleeTarget {
-  return {
-    id: dummy.id,
-    pos: dummy.pos,
-    radius: COMBAT.dummyRadius,
-    height: COMBAT.dummyHeight,
-  };
-}
-
-export function applyHitToDummy(dummy: DummyState, hit: HitEvent): void {
-  dummy.vel.add(hit.knockback);
-  dummy.hitFlashTimer = 0.18;
-  dummy.totalHits += 1;
-}
-
-export function triggerDummyBurst(dummy: DummyState): void {
-  dummy.burstRemaining = PROJECTILE.burstCount;
-  dummy.burstTimer = 0;
-}
-
-export function updateDummy(
-  dummy: DummyState,
-  worldDt: number,
-  onFireRound?: (muzzleOrigin: Vector3) => void,
-  world?: World,
-): void {
-  if (worldDt <= 0) {
-    return;
-  }
-
-  const dx = dummy.anchor.x - dummy.pos.x;
-  const dz = dummy.anchor.z - dummy.pos.z;
-  dummy.vel.x +=
-    (dx * COMBAT.dummyReturnSpring - dummy.vel.x * COMBAT.dummyDamping) * worldDt;
-  dummy.vel.z +=
-    (dz * COMBAT.dummyReturnSpring - dummy.vel.z * COMBAT.dummyDamping) * worldDt;
-  dummy.pos.x += dummy.vel.x * worldDt;
-  dummy.pos.z += dummy.vel.z * worldDt;
-
-  if (world) {
-    resolveCollisions(world, dummy.pos, COMBAT.dummyRadius);
-  }
-
-  if (dummy.hitFlashTimer > 0) {
-    dummy.hitFlashTimer = Math.max(0, dummy.hitFlashTimer - worldDt);
-  }
-
-  if (dummy.burstRemaining > 0) {
-    dummy.burstTimer -= worldDt;
-    while (dummy.burstRemaining > 0 && dummy.burstTimer <= 0) {
-      dummy.burstRemaining -= 1;
-      dummy.burstTimer += PROJECTILE.burstIntervalSec;
-      onFireRound?.(new Vector3(dummy.pos.x, dummy.pos.y + 1.45, dummy.pos.z));
-    }
-  }
 }
 
 export interface SweepOptions {
