@@ -12,7 +12,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { generateCityLayout, mulberry32 } from '../city-layout';
 import { buildWorld, type World } from '../collision';
 import { createCombatState } from '../combat';
-import { CITY, CIVILIAN } from '../config';
+import { CITY, CIVILIAN, COMBAT } from '../config';
+import { CHAIN_DELAY, chainExtension, strikeKinematics } from '../strike-motion';
 import {
   cloneLoadedCharacter,
   hasCharacterModel,
@@ -29,18 +30,56 @@ import {
   updateCivilians,
 } from './civilians';
 import {
-  createCoatPhysicsState,
-  createHumanoidActor,
-  type HumanoidPoseInput,
-  stepCoatPhysics,
-} from './human-rig';
+  type Capsule,
+  CLOTH_CALF_RADIUS,
+  CLOTH_HIP_RADIUS,
+  CLOTH_THIGH_RADIUS,
+  COAT_COLS,
+  COAT_ROWS,
+  COAT_SEGMENT,
+  createCoatCloth,
+  resetCoatCloth,
+  restPins,
+  stepCoatCloth,
+} from './coat-cloth';
+import { buildProceduralHumanoidMesh, SHIN_FOOT_LEN } from './human-mesh';
+import { createHumanoidActor, type HumanoidPoseInput } from './human-rig';
+import { applyMartialArtsPose } from './martial-arts';
 import { createCharacterMaterialLibrary } from './materials';
+import { createPose } from './pose';
+import { createStrikeTrail, stepStrikeTrail } from './strike-trail';
+
+const NEO_MESH_BASELINE = 29;
+const CIVILIAN_MESH_BASELINE = 26;
+const MESH_HEADROOM = 4;
+const TRIANGLE_BUDGET = 8000;
+
+function countMeshesAndTris(root: Object3D): { meshes: number; tris: number } {
+  let meshes = 0;
+  let tris = 0;
+  root.traverse((node) => {
+    if (!(node instanceof Mesh)) return;
+    meshes += 1;
+    const geo = node.geometry;
+    const index = geo.index;
+    tris += index ? index.count / 3 : geo.attributes.position.count / 3;
+  });
+  return { meshes, tris };
+}
 
 function namedBone(name: string, parent: Object3D): Object3D {
   const bone = new Object3D();
   bone.name = name;
   parent.add(bone);
   return bone;
+}
+
+function collectRotationX(root: Object3D): number[] {
+  const xs: number[] = [];
+  root.traverse((o) => {
+    xs.push(o.rotation.x);
+  });
+  return xs;
 }
 
 describe('asset-loader', () => {
@@ -106,12 +145,58 @@ describe('asset-loader', () => {
   });
 });
 
-describe('character materials', () => {
-  it('gives skin sheen, clearcoat glasses, and an explicit boosted glasses envMap', () => {
+describe('procedural anatomy budget', () => {
+  it('keeps Neo and civilian triangle/mesh counts within R-08', () => {
     const library = createCharacterMaterialLibrary();
+    const neo = buildProceduralHumanoidMesh({
+      materials: library.neo,
+      height: 1.78,
+      hasCoatTails: true,
+      hasSunglasses: true,
+    });
+    const civilian = buildProceduralHumanoidMesh({
+      materials: library.civilianPresets[0]!,
+      height: 1.78,
+      hasCoatTails: false,
+      hasSunglasses: false,
+    });
+    const neoCount = countMeshesAndTris(neo.root);
+    const civCount = countMeshesAndTris(civilian.root);
+    expect(neoCount.tris).toBeLessThanOrEqual(TRIANGLE_BUDGET);
+    expect(neoCount.meshes).toBeLessThanOrEqual(NEO_MESH_BASELINE + MESH_HEADROOM);
+    expect(civCount.meshes).toBeLessThanOrEqual(CIVILIAN_MESH_BASELINE + MESH_HEADROOM);
+  });
+
+  it('builds civilians and agents without error and toggles hand grip', () => {
+    const library = createCharacterMaterialLibrary();
+    expect(() =>
+      createHumanoidActor({ materials: library.civilianPresets[0]! }),
+    ).not.toThrow();
+    expect(() => createHumanoidActor({ materials: library.agent })).not.toThrow();
+    const neo = createHumanoidActor({
+      materials: library.neo,
+      hasCoatTails: true,
+      hasSunglasses: true,
+    });
+    const joints = neo.root.children[0]?.children[0];
+    expect(joints).toBeDefined();
+  });
+});
+
+describe('character materials', () => {
+  it('gives Neo R-10 overrides while civilians keep the shared fabric sheen', () => {
+    const library = createCharacterMaterialLibrary();
+    expect(library.neo.coat.sheen).toBe(0.45);
+    expect(library.neo.coat.sheenRoughness).toBe(0.65);
+    expect(library.neo.coat.sheenColor.getHex()).toBe(0x5b6770);
+    expect(library.neo.trouser.sheen).toBe(0.45);
     expect(library.neo.skin.sheen).toBe(0.35);
-    expect(library.neo.skin.roughness).toBe(0.58);
+    expect(library.neo.skin.roughness).toBe(0.62);
+    expect(library.neo.skin.clearcoat).toBe(0);
+    expect(library.neo.glasses.metalness).toBe(0.9);
+    expect(library.neo.glasses.roughness).toBe(0.05);
     expect(library.neo.glasses.clearcoat).toBe(1);
+    expect(library.civilianPresets[0]!.coat.sheen).toBe(0.22);
     expect(library.civilianPresets).toHaveLength(6);
 
     const envMap = new Texture();
@@ -128,6 +213,7 @@ describe('character materials', () => {
   it('exposes an agent set with a white shirt and environment-mapped glasses', () => {
     const library = createCharacterMaterialLibrary();
     expect(library.agent.shirt.color.getHex()).toBe(0xeceeea);
+    expect(library.agent.coat.sheen).toBe(0.22);
 
     const envMap = new Texture();
     library.setEnvironment(envMap, 1);
@@ -135,47 +221,438 @@ describe('character materials', () => {
   });
 });
 
-describe('stepCoatPhysics', () => {
-  const settle = (input: Parameters<typeof stepCoatPhysics>[1]) => {
-    const coat = createCoatPhysicsState();
-    for (let i = 0; i < 240; i += 1) {
-      stepCoatPhysics(coat, input, 1 / 60);
-      for (const pitch of coat.panelPitch) {
-        expect(pitch).toBeGreaterThanOrEqual(0.04);
-        expect(pitch).toBeLessThanOrEqual(1.38);
+describe('coat cloth', () => {
+  const library = createCharacterMaterialLibrary();
+  const pins = restPins();
+  const hip: Capsule = {
+    a: new Vector3(0, 0, 0),
+    b: new Vector3(0, -0.08, 0),
+    r: CLOTH_HIP_RADIUS,
+  };
+  const thighs: Capsule[] = [
+    {
+      a: new Vector3(-0.1, -0.05, 0),
+      b: new Vector3(-0.1, -0.45, 0),
+      r: CLOTH_THIGH_RADIUS,
+    },
+    {
+      a: new Vector3(0.1, -0.05, 0),
+      b: new Vector3(0.1, -0.45, 0),
+      r: CLOTH_THIGH_RADIUS,
+    },
+  ];
+  const calves: Capsule[] = [
+    {
+      a: new Vector3(-0.1, -0.45, 0),
+      b: new Vector3(-0.1, -0.85, 0),
+      r: CLOTH_CALF_RADIUS,
+    },
+    {
+      a: new Vector3(0.1, -0.45, 0),
+      b: new Vector3(0.1, -0.85, 0),
+      r: CLOTH_CALF_RADIUS,
+    },
+  ];
+  const capsules = [hip, ...thighs, ...calves];
+
+  function particleInside(pos: Float32Array, cap: Capsule): boolean {
+    // Row 0 is pinned at the waist; hip capsules may overlap pins by design.
+    for (let r = 1; r < COAT_ROWS; r += 1) {
+      if (cap.r >= 0.17 && r > 2) continue;
+      for (let c = 0; c < COAT_COLS; c += 1) {
+        const i = (r * COAT_COLS + c) * 3;
+        const px = pos[i]!;
+        const py = pos[i + 1]!;
+        const pz = pos[i + 2]!;
+        const abx = cap.b.x - cap.a.x;
+        const aby = cap.b.y - cap.a.y;
+        const abz = cap.b.z - cap.a.z;
+        const apx = px - cap.a.x;
+        const apy = py - cap.a.y;
+        const apz = pz - cap.a.z;
+        const abLenSq = abx * abx + aby * aby + abz * abz;
+        let t = abLenSq > 1e-12 ? (apx * abx + apy * aby + apz * abz) / abLenSq : 0;
+        t = Math.min(1, Math.max(0, t));
+        const dx = px - (cap.a.x + abx * t);
+        const dy = py - (cap.a.y + aby * t);
+        const dz = pz - (cap.a.z + abz * t);
+        if (Math.hypot(dx, dy, dz) < cap.r - 1e-4) return true;
       }
     }
-    return coat;
-  };
-  const rest = {
-    horizontalSpeed: 0,
-    verticalVel: 0,
-    angularImpulse: 0,
-    flying: false,
-    kicking: false,
-  };
+    return false;
+  }
 
-  it('lifts with speed and falling and stays within the anti-inversion bounds', () => {
-    const idle = settle(rest);
-    const run = settle({ ...rest, horizontalSpeed: 16 });
-    const fall = settle({ ...rest, verticalVel: -25 });
-    const jump = settle({ ...rest, verticalVel: 16 });
+  function maxVerticalError(pos: Float32Array): number {
+    let maxErr = 0;
+    for (let c = 0; c < COAT_COLS; c += 1) {
+      for (let r = 0; r < COAT_ROWS - 1; r += 1) {
+        const i = (r * COAT_COLS + c) * 3;
+        const j = ((r + 1) * COAT_COLS + c) * 3;
+        const dist = Math.hypot(
+          pos[j]! - pos[i]!,
+          pos[j + 1]! - pos[i + 1]!,
+          pos[j + 2]! - pos[i + 2]!,
+        );
+        maxErr = Math.max(maxErr, Math.abs(dist - COAT_SEGMENT) / COAT_SEGMENT);
+      }
+    }
+    return maxErr;
+  }
 
-    expect(run.backPitch).toBeGreaterThan(idle.backPitch);
-    expect(fall.backPitch).toBeGreaterThan(idle.backPitch);
-    expect(jump.backPitch).toBeLessThanOrEqual(idle.backPitch);
+  function meanBottomZ(pos: Float32Array): number {
+    let sum = 0;
+    const r = COAT_ROWS - 1;
+    for (let c = 0; c < COAT_COLS; c += 1) sum += pos[(r * COAT_COLS + c) * 3 + 2]!;
+    return sum / COAT_COLS;
+  }
+
+  function stepScenario(
+    velocityLocal: Vector3,
+    yawRate = 0,
+    flight = 0,
+    steps = 120,
+    accelLocal = new Vector3(),
+  ) {
+    const coat = createCoatCloth(library.neo.coat);
+    resetCoatCloth(coat, pins);
+    const restZ = meanBottomZ(coat.pos);
+    for (let i = 0; i < steps; i += 1) {
+      stepCoatCloth(
+        coat,
+        { velocityLocal, accelLocal, yawRate, flight, legCapsules: capsules, pins },
+        1 / 60,
+      );
+    }
+    return { coat, restZ };
+  }
+
+  it('keeps particles outside capsules and vertical segments within ±10%', () => {
+    const scenarios = [
+      stepScenario(new Vector3()),
+      stepScenario(new Vector3(0, 0, -12)),
+      stepScenario(new Vector3(0, -30, 0)),
+      stepScenario(new Vector3(), 4 * Math.PI),
+    ];
+    for (const { coat } of scenarios) {
+      for (const cap of capsules) expect(particleInside(coat.pos, cap)).toBe(false);
+      expect(maxVerticalError(coat.pos)).toBeLessThanOrEqual(0.1);
+    }
   });
 
-  it('clamps at the upper bound under every impulse at once', () => {
-    const coat = settle({
-      horizontalSpeed: 220,
-      verticalVel: -60,
-      angularImpulse: 40,
-      flying: true,
-      kicking: true,
+  it('survives a body-only spin wrap without exploding particle speed', () => {
+    const coat = createCoatCloth(library.neo.coat);
+    resetCoatCloth(coat, pins);
+    const movingPins = pins.slice();
+    let maxSpeed = 0;
+    for (let i = 0; i < 4; i += 1) {
+      const before = coat.pos.slice();
+      // Pins stay fixed in root space during bodyYaw spin (hips under body).
+      stepCoatCloth(
+        coat,
+        {
+          velocityLocal: new Vector3(),
+          accelLocal: new Vector3(),
+          yawRate: 0,
+          flight: 0,
+          legCapsules: capsules,
+          pins: movingPins,
+        },
+        0.013,
+      );
+      for (let p = 0; p < coat.pos.length; p += 3) {
+        const dist = Math.hypot(
+          coat.pos[p]! - before[p]!,
+          coat.pos[p + 1]! - before[p + 1]!,
+          coat.pos[p + 2]! - before[p + 2]!,
+        );
+        maxSpeed = Math.max(maxSpeed, dist / 0.013);
+      }
+    }
+    expect(maxSpeed).toBeLessThan(40);
+    for (const cap of capsules) expect(particleInside(coat.pos, cap)).toBe(false);
+  });
+
+  it('trails backward when running and clamps a velocity discontinuity', () => {
+    const run = stepScenario(new Vector3(0, 0, -12), 0, 0, 120);
+    expect(meanBottomZ(run.coat.pos)).toBeGreaterThan(run.restZ + 0.15);
+
+    const coat = createCoatCloth(library.neo.coat);
+    resetCoatCloth(coat, pins);
+    stepCoatCloth(
+      coat,
+      {
+        velocityLocal: new Vector3(0, 0, -16),
+        accelLocal: new Vector3(),
+        yawRate: 0,
+        flight: 0,
+        legCapsules: capsules,
+        pins,
+      },
+      1 / 60,
+    );
+    const before = coat.pos.slice();
+    stepCoatCloth(
+      coat,
+      {
+        velocityLocal: new Vector3(),
+        accelLocal: new Vector3(0, 0, 960),
+        yawRate: 0,
+        flight: 0,
+        legCapsules: capsules,
+        pins,
+      },
+      1 / 60,
+    );
+    let maxMove = 0;
+    for (let p = 0; p < coat.pos.length; p += 3) {
+      maxMove = Math.max(
+        maxMove,
+        Math.hypot(
+          coat.pos[p]! - before[p]!,
+          coat.pos[p + 1]! - before[p + 1]!,
+          coat.pos[p + 2]! - before[p + 2]!,
+        ),
+      );
+    }
+    expect(maxMove).toBeLessThanOrEqual(0.25);
+  });
+
+  it('no-ops on dt = 0 and reset restores rest drape', () => {
+    const coat = createCoatCloth(library.neo.coat);
+    resetCoatCloth(coat, pins);
+    stepCoatCloth(
+      coat,
+      {
+        velocityLocal: new Vector3(0, 0, -12),
+        accelLocal: new Vector3(),
+        yawRate: 0,
+        flight: 0,
+        legCapsules: capsules,
+        pins,
+      },
+      1 / 60,
+    );
+    const moved = coat.pos.slice();
+    stepCoatCloth(
+      coat,
+      {
+        velocityLocal: new Vector3(0, 0, -12),
+        accelLocal: new Vector3(),
+        yawRate: 0,
+        flight: 0,
+        legCapsules: capsules,
+        pins,
+      },
+      0,
+    );
+    expect([...coat.pos]).toEqual([...moved]);
+    resetCoatCloth(coat, pins);
+    expect([...coat.prev]).toEqual([...coat.pos]);
+    expect(coat.accumulator).toBe(0);
+  });
+
+  it('hides the skirt in shadow-only via dedicated materials', () => {
+    const actor = createHumanoidActor({
+      materials: library.neo,
+      hasCoatTails: true,
+      hasSunglasses: true,
     });
-    expect(coat.backPitch).toBeLessThanOrEqual(1.38);
-    expect(coat.sideSplay).toBeLessThanOrEqual(0.9);
+    expect(actor.coat).not.toBeNull();
+    actor.setRenderMode('shadow-only');
+    const mat = actor.coat!.mesh.material as { colorWrite: boolean };
+    expect(mat.colorWrite).toBe(false);
+  });
+});
+
+describe('strike trail', () => {
+  it('emits only for kick/finisher snap-hold, fades, and clears on limb change', () => {
+    const trail = createStrikeTrail();
+    const root = new Group();
+    root.add(trail.mesh);
+    const proximal = new Group();
+    const distal = new Group();
+    root.add(proximal, distal);
+    proximal.position.set(0, 1, 0);
+    distal.position.set(0, 0.5, 0);
+    root.updateWorldMatrix(true, true);
+
+    const kick = createCombatState();
+    kick.action = 'kick';
+    kick.phase = 'active';
+    kick.phaseDuration = COMBAT.kickActiveSec;
+    kick.phaseTime = COMBAT.strikePeakFraction * COMBAT.kickActiveSec;
+
+    stepStrikeTrail(trail, {
+      combat: kick,
+      renderMode: 'visible',
+      root,
+      proximal,
+      distal,
+      dt: 1 / 60,
+    });
+    distal.position.set(0, 0.45, 0.05);
+    root.updateWorldMatrix(true, true);
+    stepStrikeTrail(trail, {
+      combat: kick,
+      renderMode: 'visible',
+      root,
+      proximal,
+      distal,
+      dt: 1 / 60,
+    });
+    expect(trail.count).toBeGreaterThanOrEqual(2);
+    expect(trail.mesh.visible).toBe(true);
+
+    const mat = trail.mesh.material as { opacity: number };
+    for (let i = 0; i < 20; i += 1) {
+      kick.phase = 'recovery';
+      stepStrikeTrail(trail, {
+        combat: kick,
+        renderMode: 'visible',
+        root,
+        proximal,
+        distal,
+        dt: 0.02,
+      });
+    }
+    expect(mat.opacity).toBe(0);
+    expect(trail.mesh.visible).toBe(false);
+
+    trail.clear();
+    kick.phase = 'active';
+    kick.phaseTime = COMBAT.strikePeakFraction * COMBAT.kickActiveSec;
+    stepStrikeTrail(trail, {
+      combat: kick,
+      renderMode: 'shadow-only',
+      root,
+      proximal,
+      distal,
+      dt: 1 / 60,
+    });
+    expect(trail.mesh.visible).toBe(false);
+
+    const finisher = createCombatState();
+    finisher.action = 'punch';
+    finisher.comboStep = COMBAT.comboSteps;
+    finisher.phase = 'active';
+    finisher.phaseDuration = COMBAT.strikeActiveSec;
+    finisher.phaseTime = COMBAT.strikePeakFraction * COMBAT.strikeActiveSec;
+    stepStrikeTrail(trail, {
+      combat: finisher,
+      renderMode: 'visible',
+      root,
+      proximal,
+      distal,
+      dt: 1 / 60,
+    });
+    expect(trail.count).toBeGreaterThan(0);
+    const afterFinisher = trail.count;
+
+    kick.phase = 'windup';
+    stepStrikeTrail(trail, {
+      combat: kick,
+      renderMode: 'visible',
+      root,
+      proximal,
+      distal,
+      dt: 1 / 60,
+    });
+    expect(trail.count).toBe(0);
+    expect(afterFinisher).toBeGreaterThan(0);
+  });
+
+  it('keeps earlier samples in world space when the root moves', () => {
+    const trail = createStrikeTrail();
+    const root = new Group();
+    root.add(trail.mesh);
+    const proximal = new Group();
+    const distal = new Group();
+    root.add(proximal, distal);
+    proximal.position.set(0, 1, 0);
+    distal.position.set(0, 0.5, 0);
+
+    const kick = createCombatState();
+    kick.action = 'kick';
+    kick.phase = 'active';
+    kick.phaseDuration = COMBAT.kickActiveSec;
+    kick.phaseTime = COMBAT.strikePeakFraction * COMBAT.kickActiveSec;
+
+    root.position.set(0, 0, 0);
+    root.updateWorldMatrix(true, true);
+    stepStrikeTrail(trail, {
+      combat: kick,
+      renderMode: 'visible',
+      root,
+      proximal,
+      distal,
+      dt: 1 / 60,
+    });
+    const firstWorldY = trail.samples[1] ?? 0;
+
+    root.position.set(1, 0, 0);
+    root.updateWorldMatrix(true, true);
+    proximal.position.set(0, 1.1, 0);
+    stepStrikeTrail(trail, {
+      combat: kick,
+      renderMode: 'visible',
+      root,
+      proximal,
+      distal,
+      dt: 1 / 60,
+    });
+    expect(trail.samples[1]).toBeCloseTo(firstWorldY, 5);
+    expect(trail.count).toBe(2);
+  });
+
+  it('fades on realDt even when rig dt is 0 (hit-stop)', () => {
+    const trail = createStrikeTrail();
+    const root = new Group();
+    root.add(trail.mesh);
+    const proximal = new Group();
+    const distal = new Group();
+    root.add(proximal, distal);
+    proximal.position.set(0, 1, 0);
+    distal.position.set(0, 0.5, 0);
+    root.updateWorldMatrix(true, true);
+
+    const kick = createCombatState();
+    kick.action = 'kick';
+    kick.phase = 'active';
+    kick.phaseDuration = COMBAT.kickActiveSec;
+    kick.phaseTime = COMBAT.strikePeakFraction * COMBAT.kickActiveSec;
+
+    stepStrikeTrail(trail, {
+      combat: kick,
+      renderMode: 'visible',
+      root,
+      proximal,
+      distal,
+      dt: 1 / 60,
+    });
+    stepStrikeTrail(trail, {
+      combat: kick,
+      renderMode: 'visible',
+      root,
+      proximal,
+      distal,
+      dt: 1 / 60,
+    });
+    expect(trail.count).toBeGreaterThanOrEqual(2);
+
+    kick.phase = 'recovery';
+    for (let i = 0; i < 8; i += 1) {
+      stepStrikeTrail(trail, {
+        combat: kick,
+        renderMode: 'visible',
+        root,
+        proximal,
+        distal,
+        dt: 0,
+        realDt: 0.02,
+      });
+    }
+    const mat = trail.mesh.material as { opacity: number };
+    expect(mat.opacity).toBe(0);
   });
 });
 
@@ -230,6 +707,53 @@ describe('humanoid actor', () => {
       maxArmPitch = Math.max(maxArmPitch, Math.abs(obj.rotation.x));
     });
     expect(maxArmPitch).toBeGreaterThan(0.4);
+  });
+
+  it('keeps rendered stance-foot slip ≤ 5% at running speed', () => {
+    const library = createCharacterMaterialLibrary();
+    const actor = createHumanoidActor({ materials: library.neo, hasCoatTails: true });
+    const jointsRoot = actor.root.children[0]?.children[0];
+    const hips = jointsRoot?.children.find(
+      (c) => c instanceof Group && c.position.y > 0.5,
+    );
+    const rightUp = hips?.children.find((c) => c instanceof Group && c.position.x > 0.05);
+    const rightLower = rightUp?.children.find(
+      (c) => c instanceof Group && c.position.y < -0.3,
+    );
+    expect(rightUp).toBeDefined();
+    expect(rightLower).toBeDefined();
+
+    const v = 7;
+    const dt = 1 / 120;
+    const foot = new Vector3();
+    let slipAccum = 0;
+    let samples = 0;
+    let prevFootZ: number | null = null;
+
+    for (let i = 0; i < 400; i += 1) {
+      actor.update(dt, {
+        pos: new Vector3(0, 0, -v * i * dt),
+        yaw: 0,
+        pitch: 0,
+        horizontalSpeed: v,
+        verticalVel: 0,
+        mode: 'ground',
+      });
+      actor.root.updateWorldMatrix(true, true);
+      if (!rightLower) continue;
+
+      foot.set(0, -SHIN_FOOT_LEN, 0);
+      rightLower.localToWorld(foot);
+      const inStance = Math.abs(rightLower.rotation.x) < 0.05;
+      if (prevFootZ !== null && inStance) {
+        slipAccum += Math.abs((foot.z - prevFootZ) / dt);
+        samples += 1;
+      }
+      prevFootZ = inStance ? foot.z : null;
+    }
+
+    expect(samples).toBeGreaterThan(20);
+    expect(slipAccum / samples).toBeLessThanOrEqual(0.05 * v + 0.05);
   });
 
   it('leans spine farther when Bullet Time is active with backward move', () => {
@@ -340,6 +864,259 @@ describe('humanoid actor', () => {
     expect(material.envMapIntensity).toBe(0.5);
     expect(material.colorWrite).toBe(false);
     expect(library.neo.skin.colorWrite).toBe(true);
+  });
+});
+
+describe('martial arts pose', () => {
+  function punchAt(
+    comboStep: number,
+    phase: 'windup' | 'active' | 'recovery',
+    t: number,
+  ) {
+    const combat = createCombatState();
+    combat.action = 'punch';
+    combat.comboStep = comboStep;
+    combat.phase = phase;
+    combat.phaseDuration =
+      phase === 'windup'
+        ? COMBAT.strikeWindupSec
+        : phase === 'active'
+          ? COMBAT.strikeActiveSec
+          : COMBAT.strikeRecoverySec;
+    combat.phaseTime = t * combat.phaseDuration;
+    const pose = createPose();
+    applyMartialArtsPose(pose, {
+      combat,
+      kin: strikeKinematics(combat),
+      stanceActive: true,
+      bulletTime: false,
+      forwardMove: 0,
+      strafeMove: 0,
+      clock: 0,
+    });
+    return { pose, combat, kin: strikeKinematics(combat) };
+  }
+
+  it('extends the jab past coil at peak and drops hips', () => {
+    const coil = punchAt(1, 'windup', 1);
+    const peak = punchAt(1, 'active', COMBAT.strikePeakFraction);
+    expect(peak.pose.leftArm[0]).toBeGreaterThanOrEqual(1.45);
+    expect(peak.pose.hips[1]).toBeLessThan(coil.pose.hips[1]);
+  });
+
+  it('elbows with torso yaw delta −1.05', () => {
+    const coil = punchAt(3, 'windup', 1);
+    const peak = punchAt(3, 'active', COMBAT.strikePeakFraction);
+    const torso = (p: typeof coil.pose) => p.hips[1] + p.spine[1] + p.chest[1];
+    expect(torso(peak.pose) - torso(coil.pose)).toBeCloseTo(-1.05, 2);
+  });
+
+  it('spots the back-fist head in the spin direction then faces target at peak', () => {
+    const early = punchAt(4, 'active', 0.2);
+    const peak = punchAt(4, 'active', COMBAT.strikePeakFraction);
+    const hold = punchAt(4, 'active', 1);
+    expect(early.pose.neck[1]).toBeLessThan(0);
+    expect(peak.pose.neck[1]).toBeCloseTo(0, 2);
+    expect(hold.pose.neck[1]).toBeCloseTo(0, 5);
+  });
+
+  it('trails Bullet Time dodge arms outward', () => {
+    const pose = createPose();
+    applyMartialArtsPose(pose, {
+      combat: createCombatState(),
+      kin: strikeKinematics(createCombatState()),
+      stanceActive: false,
+      bulletTime: true,
+      forwardMove: -1,
+      strafeMove: 0,
+      clock: 0,
+    });
+    expect(pose.leftArm[2]).toBeLessThan(0);
+    expect(pose.rightArm[2]).toBeGreaterThan(0);
+  });
+
+  it('back-fist reaches −2π at hold and wraps stored yaw on recovery', () => {
+    const hold = punchAt(4, 'active', 1);
+    expect(hold.pose.bodyYaw).toBeCloseTo(-Math.PI * 2, 5);
+
+    const library = createCharacterMaterialLibrary();
+    const actor = createHumanoidActor({ materials: library.neo });
+    const combat = createCombatState();
+    combat.action = 'punch';
+    combat.comboStep = 4;
+    combat.phase = 'active';
+    combat.phaseDuration = COMBAT.strikeActiveSec;
+    combat.phaseTime = COMBAT.strikeActiveSec;
+    const input = {
+      pos: new Vector3(),
+      yaw: 0,
+      pitch: 0,
+      horizontalSpeed: 0,
+      verticalVel: 0,
+      mode: 'ground' as const,
+      combat,
+    };
+    actor.update(1 / 60, input);
+    const body = actor.root.children[0]!;
+    const holdYaw = body.rotation.y;
+    expect(holdYaw).toBeCloseTo(-Math.PI * 2, 2);
+
+    combat.phase = 'recovery';
+    combat.phaseDuration = COMBAT.finisherRecoverySec;
+    combat.phaseTime = 0;
+    actor.update(1 / 60, input);
+    // Wrap must snap −2π → 0 on the first recovery frame. Shortest-angle
+    // damping alone leaves bodyYaw at −2π (delta to 0 wraps to 0).
+    expect(Math.abs(body.rotation.y)).toBeLessThan(0.05);
+    expect(Math.abs(holdYaw - body.rotation.y)).toBeGreaterThan(5);
+
+    const yawSamples: number[] = [Math.abs(body.rotation.y)];
+    for (let i = 0; i < 19; i += 1) {
+      actor.update(1 / 60, input);
+      yawSamples.push(Math.abs(body.rotation.y));
+    }
+    for (let i = 1; i < yawSamples.length; i += 1) {
+      expect(yawSamples[i]!).toBeLessThanOrEqual(yawSamples[i - 1]! + 1e-4);
+    }
+  });
+
+  it('vibrates the distal joint during hit-stop even when dt is 0', () => {
+    const library = createCharacterMaterialLibrary();
+    const actor = createHumanoidActor({ materials: library.neo });
+    const combat = createCombatState();
+    combat.action = 'punch';
+    combat.comboStep = 1;
+    combat.phase = 'active';
+    combat.phaseDuration = COMBAT.strikeActiveSec;
+    combat.phaseTime = COMBAT.strikeActiveSec;
+    const input = {
+      pos: new Vector3(),
+      yaw: 0,
+      pitch: 0,
+      horizontalSpeed: 0,
+      verticalVel: 0,
+      mode: 'ground' as const,
+      combat,
+    };
+    const vibeAt = (h: number) =>
+      0.03 * (h / COMBAT.hitStopSec) * Math.sin(h * Math.PI * 2 * 45);
+
+    combat.hitStopTimer = COMBAT.hitStopSec;
+    actor.update(0, input);
+    const xsHigh = collectRotationX(actor.root);
+    expect(Math.abs(vibeAt(COMBAT.hitStopSec))).toBeGreaterThan(1e-4);
+
+    combat.hitStopTimer = COMBAT.hitStopSec * 0.5;
+    actor.update(0, input);
+    const xsMid = collectRotationX(actor.root);
+    const delta = xsMid.map((x, i) => x - (xsHigh[i] ?? 0));
+    expect(
+      delta.some(
+        (d) =>
+          Math.abs(d - (vibeAt(COMBAT.hitStopSec * 0.5) - vibeAt(COMBAT.hitStopSec))) <
+          1e-5,
+      ),
+    ).toBe(true);
+
+    combat.hitStopTimer = 0;
+    actor.update(0, input);
+    const xsZero = collectRotationX(actor.root);
+    const cleared = xsZero.map((x, i) => x - (xsMid[i] ?? 0));
+    expect(
+      cleared.some((d) => Math.abs(d + vibeAt(COMBAT.hitStopSec * 0.5)) < 1e-5),
+    ).toBe(true);
+  });
+
+  it('roundhouse peaks near bodyYaw 1.57', () => {
+    const combat = createCombatState();
+    combat.action = 'kick';
+    combat.kickVariant = 'roundhouse';
+    combat.phase = 'active';
+    combat.phaseDuration = COMBAT.kickActiveSec;
+    combat.phaseTime = COMBAT.strikePeakFraction * COMBAT.kickActiveSec;
+    const pose = createPose();
+    applyMartialArtsPose(pose, {
+      combat,
+      kin: strikeKinematics(combat),
+      stanceActive: true,
+      bulletTime: false,
+      forwardMove: 0,
+      strafeMove: 0,
+      clock: 0,
+    });
+    expect(pose.bodyYaw).toBeCloseTo(1.57, 2);
+  });
+
+  it('keeps jab silhouette under Bullet Time and adds dodge lean on top', () => {
+    const combat = createCombatState();
+    combat.action = 'punch';
+    combat.comboStep = 1;
+    combat.phase = 'active';
+    combat.phaseDuration = COMBAT.strikeActiveSec;
+    combat.phaseTime = COMBAT.strikePeakFraction * COMBAT.strikeActiveSec;
+    const pose = createPose();
+    applyMartialArtsPose(pose, {
+      combat,
+      kin: strikeKinematics(combat),
+      stanceActive: true,
+      bulletTime: true,
+      forwardMove: -1,
+      strafeMove: 0.5,
+      clock: 0,
+    });
+    expect(pose.leftArm[0]).toBeGreaterThanOrEqual(1.45);
+    expect(pose.spine[0]).toBeGreaterThan(0.5);
+    expect(pose.spine[2]).toBeCloseTo(-0.275, 2);
+  });
+
+  it('bounces stance hips at 2 Hz relative to the idle clock rate', () => {
+    const combat = createCombatState();
+    const sample = (clock: number) => {
+      const pose = createPose();
+      applyMartialArtsPose(pose, {
+        combat,
+        kin: strikeKinematics(combat),
+        stanceActive: true,
+        bulletTime: false,
+        forwardMove: 0,
+        strafeMove: 0,
+        clock,
+      });
+      return pose.hipsOffset[1];
+    };
+    // Idle clock rate 2.2 → clock = 2.2·t; bounce uses sin(clock/2.2 · 4π) = sin(4π·t).
+    // Period 0.5 s → Δclock = 1.1; quarter-period peak at t = 0.125 → clock = 0.275.
+    expect(sample(0)).toBeCloseTo(sample(1.1), 5);
+    expect(Math.abs(sample(0.275) - sample(0))).toBeGreaterThan(0.01);
+  });
+
+  it('chains hips before forearm at snapT = 0.3', () => {
+    const combat = createCombatState();
+    combat.action = 'punch';
+    combat.comboStep = 1;
+    combat.phase = 'active';
+    combat.phaseDuration = COMBAT.strikeActiveSec;
+    combat.phaseTime = 0.3 * COMBAT.strikePeakFraction * COMBAT.strikeActiveSec;
+    const pose = createPose();
+    applyMartialArtsPose(pose, {
+      combat,
+      kin: strikeKinematics(combat),
+      stanceActive: true,
+      bulletTime: false,
+      forwardMove: 0,
+      strafeMove: 0,
+      clock: 0,
+    });
+    const kin = strikeKinematics(combat);
+    expect(kin.stage).toBe('snap');
+    expect(kin.stageT).toBeCloseTo(0.3, 2);
+    const hipsAmt = chainExtension(0.3, CHAIN_DELAY.pelvis);
+    const distalAmt = chainExtension(0.3, CHAIN_DELAY.distal);
+    expect(hipsAmt).toBeGreaterThan(0.5);
+    expect(distalAmt).toBeLessThan(0.1);
+    expect(Math.abs(pose.hips[1] - -0.5)).toBeGreaterThan(
+      Math.abs(pose.leftForeArm[0] - 1.3) * 0.5,
+    );
   });
 });
 

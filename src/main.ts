@@ -226,6 +226,7 @@ function main(): void {
   reEnter.addEventListener('click', () => {
     resetSimulation(sim);
     agentRenderer.reset();
+    neoView.reset();
     flankArcs.reset();
     codeVision.active = false;
     sound?.setCodeVision(false, paused);
@@ -358,6 +359,8 @@ function main(): void {
       combat,
       bulletTimeActive: timeScale.active,
       stoppingBullets: sim.stoppingBullets,
+      vel: state.vel,
+      realDt: dt,
     });
     civilianCrowd.sync(sim.civilians, worldDt);
     agentRenderer.sync(sim.agents, worldDt, frozen ? 0 : dt);

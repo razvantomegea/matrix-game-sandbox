@@ -67,6 +67,8 @@ describe('agent-render', () => {
     const { sys, renderer } = setup();
     const agent = sys.agents[0];
     if (!agent) throw new Error('missing agent');
+    // Procedural hands keep a hidden fist mesh per side (grip < 0.5); pistol is the extra hide.
+    const FIST_MESHES = 2;
     const hiddenMeshes = (): number => {
       let count = 0;
       carriers(renderer)[0]?.traverse((node) => {
@@ -75,10 +77,10 @@ describe('agent-render', () => {
       return count;
     };
     renderer.sync(sys, STEP, STEP);
-    expect(hiddenMeshes()).toBe(1);
+    expect(hiddenMeshes()).toBe(FIST_MESHES + 1);
     agent.aiming = true;
     renderer.sync(sys, STEP, STEP);
-    expect(hiddenMeshes()).toBe(0);
+    expect(hiddenMeshes()).toBe(FIST_MESHES);
   });
 
   it('builds transparent, shadowless, layer-0 ghosts hidden at rest', () => {

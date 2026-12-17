@@ -264,3 +264,120 @@ describe('sweepMeleeHit', () => {
     expect(farMiss).toBeNull();
   });
 });
+
+describe('landed-hit snap-peak hit-stop and kick variants', () => {
+  const nearTarget: MeleeTarget = {
+    id: 'agent',
+    pos: new Vector3(0, 0, -1.9),
+    radius: 0.42,
+    height: 1.8,
+  };
+
+  const hitCtx = {
+    playerPos: new Vector3(0, 0, 0),
+    yaw: 0,
+    pitch: 0,
+    targets: [nearTarget],
+  };
+
+  const whiffCtx = {
+    playerPos: new Vector3(0, 0, 0),
+    yaw: 0,
+    pitch: 0,
+    targets: [] as MeleeTarget[],
+  };
+
+  function enterActivePunch(
+    state: ReturnType<typeof createCombatState>,
+    ctx: typeof hitCtx,
+  ): void {
+    updateCombat(state, { ...NO_INPUT, punch: true }, 1 / 120, ctx);
+    expect(state.phase).toBe('windup');
+    updateCombat(state, NO_INPUT, COMBAT.strikeWindupSec + 1e-4, ctx);
+  }
+
+  it('sets hit-stop at snap peak after a landed punch, not at registration', () => {
+    const state = createCombatState();
+    enterActivePunch(state, hitCtx);
+    expect(state.phase).toBe('active');
+    expect(state.hitRegistered).toBe(true);
+    expect(state.pendingHitStop).toBe(true);
+    expect(state.hitStopTimer).toBe(0);
+
+    const peak = COMBAT.strikePeakFraction * COMBAT.strikeActiveSec;
+    updateCombat(state, NO_INPUT, peak - state.phaseTime - 1e-4, hitCtx);
+    expect(state.phase).toBe('active');
+    expect(state.hitStopTimer).toBe(0);
+
+    updateCombat(state, NO_INPUT, 2e-4, hitCtx);
+    expect(state.hitStopTimer).toBeCloseTo(COMBAT.hitStopSec, 5);
+    expect(state.pendingHitStop).toBe(false);
+  });
+
+  it('does not arm hit-stop on a whiff', () => {
+    const state = createCombatState();
+    enterActivePunch(state, whiffCtx);
+    expect(state.hitRegistered).toBe(true);
+    expect(state.pendingHitStop).toBe(false);
+    updateCombat(state, NO_INPUT, COMBAT.strikeActiveSec, whiffCtx);
+    expect(state.hitStopTimer).toBe(0);
+  });
+
+  it('still fires pending hit-stop when a single step overflows active', () => {
+    const state = createCombatState();
+    enterActivePunch(state, hitCtx);
+    expect(state.pendingHitStop).toBe(true);
+    updateCombat(state, NO_INPUT, 0.2, hitCtx);
+    expect(state.hitStopTimer).toBeCloseTo(COMBAT.hitStopSec, 5);
+    expect(state.pendingHitStop).toBe(false);
+  });
+
+  it('clears pending hit-stop when guard cancels a landed strike before the peak', () => {
+    const state = createCombatState();
+    enterActivePunch(state, hitCtx);
+    expect(state.pendingHitStop).toBe(true);
+    expect(state.hitStopTimer).toBe(0);
+
+    updateCombat(state, { ...NO_INPUT, guard: true }, 1 / 120, hitCtx);
+    expect(state.action).toBe('guard');
+    expect(state.pendingHitStop).toBe(false);
+    expect(state.hitStopTimer).toBe(0);
+
+    updateCombat(state, { ...NO_INPUT, punch: true }, 1 / 120, whiffCtx);
+    updateCombat(
+      state,
+      NO_INPUT,
+      COMBAT.strikeWindupSec + COMBAT.strikeActiveSec,
+      whiffCtx,
+    );
+    expect(state.hitStopTimer).toBe(0);
+  });
+
+  it('alternates push → roundhouse → push within the combo window, and resets after expiry', () => {
+    const state = createCombatState();
+    const kickTotal =
+      COMBAT.kickWindupSec + COMBAT.kickActiveSec + COMBAT.kickRecoverySec;
+
+    updateCombat(state, { ...NO_INPUT, kick: true }, 1 / 120);
+    expect(state.kickVariant).toBe('push');
+    stepCombat(state, kickTotal + 0.02);
+    expect(state.lastKickVariant).toBe('push');
+    expect(state.kickChainTimer).toBeGreaterThan(0);
+
+    updateCombat(state, { ...NO_INPUT, kick: true }, 1 / 120);
+    expect(state.kickVariant).toBe('roundhouse');
+    stepCombat(state, kickTotal + 0.02);
+    expect(state.lastKickVariant).toBe('roundhouse');
+
+    updateCombat(state, { ...NO_INPUT, kick: true }, 1 / 120);
+    expect(state.kickVariant).toBe('push');
+    stepCombat(state, kickTotal + 0.02);
+
+    stepCombat(state, COMBAT.comboWindowSec + 0.02);
+    expect(state.lastKickVariant).toBeNull();
+    expect(state.kickChainTimer).toBe(0);
+
+    updateCombat(state, { ...NO_INPUT, kick: true }, 1 / 120);
+    expect(state.kickVariant).toBe('push');
+  });
+});

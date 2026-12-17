@@ -13,9 +13,21 @@ import {
   type WebGLRenderer,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { type CombatState, strikeEnvelope } from './combat';
-import { PLAYER } from './config';
+import type { CombatState } from './combat';
+import { COMBAT, PLAYER } from './config';
 import type { Mode } from './player';
+import { CHAIN_DELAY, chainExtension, strikeKinematics } from './strike-motion';
+
+function strikeReach(combat: CombatState): number {
+  const kin = strikeKinematics(combat);
+  if (kin.stage === 'snap') return chainExtension(kin.stageT, CHAIN_DELAY.distal);
+  if (kin.stage === 'hold') return 1;
+  if (kin.stage === 'recovery') {
+    const lambda = 3 / COMBAT.recoverySettleSec;
+    return Math.exp(-lambda * kin.stageT * combat.phaseDuration);
+  }
+  return 0;
+}
 
 export interface RigUpdateInput {
   combat: CombatState;
@@ -185,9 +197,9 @@ function applyActionPose(
   }
 
   if (combat.action === 'punch') {
-    const env = strikeEnvelope(combat);
+    const env = strikeReach(combat);
     if (combat.comboStep === 1) {
-      leftTarget.px = MathUtils.lerp(-0.22, -0.03, Math.max(0, env));
+      leftTarget.px = MathUtils.lerp(-0.22, -0.03, env);
       leftTarget.py = -0.16 + env * 0.04;
       leftTarget.pz = -0.38 - env * 0.34;
       leftTarget.rx = 0.08;
@@ -200,7 +212,7 @@ function applyActionPose(
       rightTarget.pz = -0.33;
       rightTarget.rx = 0.42;
     } else if (combat.comboStep === 2) {
-      rightTarget.px = MathUtils.lerp(0.22, 0.03, Math.max(0, env));
+      rightTarget.px = MathUtils.lerp(0.22, 0.03, env);
       rightTarget.py = -0.16 + env * 0.04;
       rightTarget.pz = -0.38 - env * 0.35;
       rightTarget.rx = 0.08;
@@ -213,7 +225,7 @@ function applyActionPose(
       leftTarget.pz = -0.33;
       leftTarget.rx = 0.42;
     } else if (combat.comboStep === 3) {
-      leftTarget.px = MathUtils.lerp(-0.26, 0.06, Math.max(0, env));
+      leftTarget.px = MathUtils.lerp(-0.26, 0.06, env);
       leftTarget.py = -0.13 + env * 0.03;
       leftTarget.pz = -0.38 - env * 0.31;
       leftTarget.rx = 0.14;
@@ -225,22 +237,18 @@ function applyActionPose(
       rightTarget.py = -0.22;
       rightTarget.pz = -0.32;
     } else {
-      const thrust = env * 0.36;
-      leftTarget.px = MathUtils.lerp(-0.2, -0.07, Math.max(0, env));
-      leftTarget.py = -0.13 + env * 0.04;
-      leftTarget.pz = -0.38 - thrust;
-      leftTarget.rx = 0.05;
-      leftTarget.ry = -0.08;
-      leftTarget.wx = 1.25;
-      leftTarget.wz = 0.1;
-
-      rightTarget.px = MathUtils.lerp(0.2, 0.07, Math.max(0, env));
+      rightTarget.px = MathUtils.lerp(0.22, -0.05, env);
       rightTarget.py = -0.13 + env * 0.04;
-      rightTarget.pz = -0.38 - thrust;
+      rightTarget.pz = -0.38 - env * 0.36;
       rightTarget.rx = 0.05;
-      rightTarget.ry = 0.08;
+      rightTarget.ry = 0.08 + env * 0.4;
       rightTarget.wx = 1.25;
       rightTarget.wz = -0.1;
+
+      leftTarget.px = -0.16;
+      leftTarget.py = -0.19;
+      leftTarget.pz = -0.33;
+      leftTarget.rx = 0.42;
     }
     return;
   }
@@ -359,10 +367,11 @@ export function createFirstPersonRig(aspect: number): FirstPersonRig {
     dampGroup(leftArm, leftWrist, leftTarget, poseSpeed, safeDt);
     dampGroup(rightArm, rightWrist, rightTarget, poseSpeed, safeDt);
 
-    const kickTarget = combat.action === 'kick' ? Math.max(0, strikeEnvelope(combat)) : 0;
+    const kickTarget = combat.action === 'kick' ? strikeReach(combat) : 0;
     kickBlend = MathUtils.damp(kickBlend, kickTarget, 24, safeDt);
     legGroup.visible = kickBlend > 0.02;
     if (legGroup.visible) {
+      const roundhouse = combat.kickVariant === 'roundhouse';
       legGroup.position.set(
         0.04 - kickBlend * 0.03,
         MathUtils.lerp(-0.56, -0.17, kickBlend),
@@ -370,7 +379,7 @@ export function createFirstPersonRig(aspect: number): FirstPersonRig {
       );
       legGroup.rotation.set(
         MathUtils.lerp(0.65, 0.12, kickBlend),
-        -0.08 * kickBlend,
+        roundhouse ? MathUtils.lerp(1.2, 0, kickBlend) : -0.08 * kickBlend,
         -0.14 * kickBlend,
       );
     }

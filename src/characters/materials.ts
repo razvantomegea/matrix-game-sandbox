@@ -209,9 +209,24 @@ function createMaterialSet(detail: DetailSet, palette: Palette): HumanoidMateria
   };
 }
 
+function applyNeoMaterialOverrides(set: HumanoidMaterialSet): void {
+  set.coat.sheen = 0.45;
+  set.coat.sheenRoughness = 0.65;
+  set.coat.sheenColor.setHex(0x5b6770);
+  set.trouser.sheen = 0.45;
+  set.trouser.sheenRoughness = 0.65;
+  set.trouser.sheenColor.setHex(0x5b6770);
+  set.skin.roughness = 0.62;
+  set.skin.clearcoat = 0;
+  set.glasses.metalness = 0.9;
+  set.glasses.roughness = 0.05;
+  set.glasses.clearcoat = 1;
+}
+
 export function createCharacterMaterialLibrary(seed = 1): CharacterMaterialLibrary {
   const detail = createDetailSet(seed);
   const neo = createMaterialSet(detail, NEO_PALETTE);
+  applyNeoMaterialOverrides(neo);
   const agent = createMaterialSet(detail, AGENT_PALETTE);
   const civilianPresets = CIVILIAN_PALETTES.map((palette) =>
     createMaterialSet(detail, palette),

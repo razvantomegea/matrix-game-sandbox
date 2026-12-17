@@ -66,6 +66,10 @@ export interface CombatState {
   parryFlashTimer: number;
   counterWindowTimer: number;
   hitStopTimer: number;
+  kickVariant: 'push' | 'roundhouse';
+  lastKickVariant: 'push' | 'roundhouse' | null;
+  kickChainTimer: number;
+  pendingHitStop: boolean;
   health: number;
   timeSinceDamage: number;
 }
@@ -105,6 +109,10 @@ export function createCombatState(): CombatState {
     parryFlashTimer: 0,
     counterWindowTimer: 0,
     hitStopTimer: 0,
+    kickVariant: 'push',
+    lastKickVariant: null,
+    kickChainTimer: 0,
+    pendingHitStop: false,
     health: 1,
     timeSinceDamage: COMBAT.regenDelaySec,
   };
@@ -220,6 +228,7 @@ function enterGuard(s: CombatState, freshPress: boolean): void {
   s.phaseTime = 0;
   s.phaseDuration = 0;
   s.guarding = true;
+  s.pendingHitStop = false;
   if (freshPress && s.guardCooldownTimer <= 0) {
     s.parryTimer = COMBAT.parryWindowSec;
     s.guardCooldownTimer = COMBAT.guardCooldownSec;
@@ -238,6 +247,7 @@ function startAttack(
   s.bufferedAttack = null;
   s.bufferTimer = 0;
   s.hitRegistered = false;
+  s.pendingHitStop = false;
   s.counterActive = s.counterWindowTimer > 0;
   s.counterWindowTimer = 0;
   s.action = kind;
@@ -251,6 +261,8 @@ function startAttack(
   } else {
     s.comboStep = 0;
     s.lastComboStep = 0;
+    s.kickVariant =
+      s.kickChainTimer > 0 && s.lastKickVariant === 'push' ? 'roundhouse' : 'push';
   }
 
   s.comboWindowTimer = 0;
@@ -344,6 +356,7 @@ function tryRegisterMeleeHit(s: CombatState, context?: CombatStepContext): void 
     targets: context.targets,
   });
   if (hit) {
+    s.pendingHitStop = true;
     context.onHit?.(hit);
   }
 }
@@ -375,6 +388,12 @@ export function updateCombat(
     s.comboWindowTimer = Math.max(0, s.comboWindowTimer - dt);
     if (s.comboWindowTimer === 0) {
       s.lastComboStep = 0;
+    }
+  }
+  if (s.kickChainTimer > 0) {
+    s.kickChainTimer = Math.max(0, s.kickChainTimer - dt);
+    if (s.kickChainTimer === 0) {
+      s.lastKickVariant = null;
     }
   }
 
@@ -428,6 +447,10 @@ export function updateCombat(
         s.phaseDuration = phaseDurationFor(s.action, 'active', s.comboStep);
         tryRegisterMeleeHit(s, context);
       } else if (s.phase === 'active') {
+        if (s.pendingHitStop) {
+          s.hitStopTimer = COMBAT.hitStopSec;
+          s.pendingHitStop = false;
+        }
         s.phase = 'recovery';
         s.phaseTime = overflow;
         s.phaseDuration = phaseDurationFor(s.action, 'recovery', s.comboStep);
@@ -438,6 +461,10 @@ export function updateCombat(
         } else {
           s.lastComboStep = 0;
           s.comboWindowTimer = 0;
+        }
+        if (s.action === 'kick') {
+          s.lastKickVariant = s.kickVariant;
+          s.kickChainTimer = COMBAT.comboWindowSec;
         }
         s.counterActive = false;
         s.action = 'idle';
@@ -453,5 +480,13 @@ export function updateCombat(
       }
     }
     tryRegisterMeleeHit(s, context);
+    if (
+      s.pendingHitStop &&
+      s.phase === 'active' &&
+      s.phaseTime >= COMBAT.strikePeakFraction * s.phaseDuration
+    ) {
+      s.hitStopTimer = COMBAT.hitStopSec;
+      s.pendingHitStop = false;
+    }
   }
 }

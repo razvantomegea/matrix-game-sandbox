@@ -27,6 +27,7 @@ export interface NeoView {
     dying: number,
     pose: Omit<HumanoidPoseInput, 'pos'>,
   ): void;
+  reset(): void;
 }
 
 export function createNeoView(
@@ -73,10 +74,11 @@ export function createNeoView(
       carrier.position.copy(pos);
       carrier.rotation.y = pose.yaw;
       carrier.rotation.x = 0 - (Math.PI / 2) * dying;
-      // The actor still sees yaw so coat physics reacts to turns; the carrier owns the
-      // rotation, so the actor's own yaw is zeroed again.
-      actor.update(dt, { ...pose, pos: ZERO });
-      actor.root.rotation.y = 0;
+      // Carrier owns world yaw; actor still receives yaw for coat velocity/yawRate.
+      actor.update(dt, { ...pose, pos: ZERO, applyRootYaw: false });
+    },
+    reset() {
+      actor.reset();
     },
   };
 }

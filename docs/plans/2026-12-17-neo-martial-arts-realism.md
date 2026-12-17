@@ -1,7 +1,7 @@
 # Neo kinetic-chain martial arts, anatomy, Verlet coat, and mocap clips
 
-L3 · **DRAFT** (rev 2 folds in plan-review findings 1–10; awaiting re-review, then engineer acceptance) · rev 2
-Baseline: `main` @ `c2ec186` **plus 12 uncommitted files** (`docs/specs/matrix-sandbox.md`, `index.html`, `src/agents/{agent-ai,agent-system,agent-types}.ts` + tests, `src/input.ts` + test, `src/main.ts`, `src/simulation.ts` + test) · 2026-12-17
+L3 · **ACCEPTED** (engineer acceptance 2026-12-17; rev 2) · rev 2
+Baseline: `main` @ `3662904` · 2026-12-17
 Durable doc target: `docs/specs/matrix-sandbox.md` (R-14, R-17, new R-34..R-38) + new `docs/adr/0004-neo-martial-arts-and-cloth.md` (§9).
 
 # Part A — Why
@@ -172,8 +172,8 @@ Clip load failure → `pack.errors.push({ role: 'neo', message: 'clip <name>: <m
   `src/combat.ts`: `'export function strikeEnvelope('`, `'function tryRegisterMeleeHit('`, `'  hitStopTimer: number;'`, `'    hitStopTimer: 0,'`, `'export function updateCombat('`, `'function startAttack('`, `'    s.comboStep = 0;'` (kick branch) · `src/config.ts`: `'  hitStopSec: 0.06,'` · `src/simulation.ts`: `'      onHit: (hit) => {'`, `'    sim.prevNeoPhase = combat.phase;'` · `src/rig.ts`: `'const env = strikeEnvelope(combat);'`, `"const kickTarget = combat.action === 'kick'"` · `src/characters/human-rig.ts`: `'export function stepCoatPhysics('`, `'function solvePose('`, `'const clip = cloned.animations[0];'` · `src/characters/human-mesh.ts`: `'  if (hasCoatTails) {'` · `src/characters/materials.ts`: `'function createMaterialSet('`, `'const NEO_PALETTE: Palette = {'` · `src/characters/asset-loader.ts`: `'const MIXAMO_BONES: Record<string, MixamoBoneKey | undefined> = {'`, `'export async function loadCharacterAssets('` · `vite.config.ts`: `'const entries = existsSync(modelsDir) ? readdirSync(modelsDir) : [];'` · `src/main.ts`: `'neoView.applyLoadedAsset(pack.models.neo, envMap, envIntensity);'`, `'    agentRenderer.reset();'` · `src/characters/neo-view.ts`: `'    applyLoadedAsset(asset, env, intensity) {'` · `src/characters/characters.test.ts`: `"describe('stepCoatPhysics', () => {"` · spec: `'R-17 Realistic humans'`.
 - **Commands:** `pnpm check` (`tsc --noEmit && biome check . && vitest run src`), `pnpm exec vitest run <path>`, `pnpm build && pnpm test:e2e`, `pnpm dev`. There is no `pnpm test` script.
 - **Dependencies (no additions):** `three 0.186.1` — `LatheGeometry`, `CapsuleGeometry`, `AnimationMixer` (`timeScale`, `AnimationMixer.js:49`), `AnimationAction.crossFadeTo(fadeIn, duration, warp)` (`AnimationAction.js:369`), `PropertyBinding.sanitizeNodeName` strips `[ ] . : /` (`PropertyBinding.js:185`) and `GLTFLoader` applies it to node names at load (`createUniqueName`, `GLTFLoader.js:3759`, used at `:4357`; tracks named from `node.name`, `:4583`), `AnimationAction.paused` → `_effectiveTimeScale = 0` (`AnimationAction.js:407`), `GLTFLoader.loadAsync`.
-- **Measure baseline:** procedural Neo mesh count and triangle count (temporary script or test log) → record here for R-08.
-- **Pre-existing failures:** run `pnpm check` once; record.
+- **Measure baseline:** Neo procedural `hasCoatTails`: **29 meshes / 5066 tris**; civilian preset[0]: **26 meshes / 5030 tris** (recorded 2026-12-17 @ `3662904`).
+- **Pre-existing failures:** `tsc` + vitest `151` pass. `pnpm check` red on biome format only: `.agents/skills/*`, `AGENTS.md`, `GEMINI.md`, and one `src/agents/agent-ai.test.ts` format (pre-commit baseline). Product anchors all `:1`; `three` `^0.186.1`.
 
 ## 6. Steps
 
@@ -241,6 +241,11 @@ Clip load failure → `pack.errors.push({ role: 'neo', message: 'clip <name>: <m
 ## 8. Stop conditions
 
 Anchor count ≠ 1 or baseline moved under a touched file (including the uncommitted 12); `three` ≠ 0.186.1 or a cited API differs; any existing test fails for a reason other than the contracts explicitly replaced here (only `describe('stepCoatPhysics')` is replaced, in S-11); triangle budget unreachable without dropping R-08 features; NF-01 median < 55 FPS after M-4; a product decision not covered by D-01..D-12. Deviations are recorded against step IDs.
+
+### Deviations
+
+- **S-09 / D-08:** `src/agents/agent-render.test.ts` hidden-mesh expectation changed from `1` / `0` to `FIST_MESHES + 1` / `FIST_MESHES` (2 fist meshes stay hidden at grip &lt; 0.5; pistol is the aiming hide). Same contract, updated count for dual hand variants.
+- **S-05 / R-06:** rendered stride uses `MESH_LEG_LEN` (0.86 = thigh 0.44 + shin-foot 0.42) instead of `HIPS_HEIGHT` 0.94 so `legAngles` matches the procedural bone chain; pure `locomotion.test.ts` still uses `LEG_LEN` 0.94. Legs and hips position write directly (no damp) so stance feet keep ≤5 % slip.
 
 ## 9. Durable doc target
 
