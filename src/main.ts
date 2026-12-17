@@ -41,6 +41,7 @@ import {
   dyingProgress,
   resetSimulation,
   stepSimulation,
+  toggleGunsEnabled,
 } from './simulation';
 import { tick, toggle } from './timescale';
 
@@ -162,6 +163,9 @@ function main(): void {
     },
     onToggleCodeVision: () => {
       if (sim.life === 'alive') toggleCodeVisionState(codeVision);
+    },
+    onToggleGuns: () => {
+      if (sim.life === 'alive') toggleGunsEnabled(sim);
     },
     onToggleHelp: () => hud.toggleControls(),
     onToggleCamera: () => toggleCameraMode(cameraRig),

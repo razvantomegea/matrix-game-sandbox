@@ -35,6 +35,7 @@ export interface InputOptions {
   onToggleRain?: () => void;
   onToggleColorGrade?: () => void;
   onToggleCodeVision?: () => void;
+  onToggleGuns?: () => void;
 }
 
 export interface InputController {
@@ -134,6 +135,11 @@ export function createInput(options: InputOptions): InputController {
 
     if (e.code === 'KeyX') {
       options.onToggleCodeVision?.();
+      return;
+    }
+
+    if (e.code === 'KeyB') {
+      options.onToggleGuns?.();
       return;
     }
 

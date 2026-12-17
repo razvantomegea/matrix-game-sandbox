@@ -163,6 +163,26 @@ describe('createInput', () => {
     expect({ codeVision, camera }).toEqual({ codeVision: 1, camera: 1 });
   });
 
+  it('fires KeyB guns toggle once on non-repeat while locked, never on repeat or unlocked', () => {
+    let guns = 0;
+    let locked = true;
+    const input = createInput({
+      getMode: () => 'ground',
+      isLocked: () => locked,
+      onToggleGuns: () => {
+        guns += 1;
+      },
+    });
+
+    input.onKeyDown({ code: 'KeyB', repeat: false }, 1);
+    input.onKeyDown({ code: 'KeyB', repeat: true }, 2);
+    expect(guns).toBe(1);
+
+    locked = false;
+    input.onKeyDown({ code: 'KeyB', repeat: false }, 3);
+    expect(guns).toBe(1);
+  });
+
   it('captures LMB punch, MMB/KeyF kick, RMB guard hold, KeyE hold, non-repeat KeyT, and clears on resetHeld', () => {
     let locked = true;
     const input = createInput({

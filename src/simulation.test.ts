@@ -16,6 +16,7 @@ import {
   type SimulationSinks,
   type StepInput,
   stepSimulation,
+  toggleGunsEnabled,
 } from './simulation';
 import { toggle } from './timescale';
 
@@ -295,5 +296,34 @@ describe('simulation', () => {
     expect(agentOf(sim).state).toBe('knockback');
     expect(Number.isFinite(agentOf(sim).pos.x)).toBe(true);
     expect(new Vector3().copy(agentOf(sim).vel).lengthSq()).toBeGreaterThan(0);
+  });
+
+  it('toggleGunsEnabled hard-cuts Agent guns and survives resetSimulation', () => {
+    const sim = flatSim();
+    const sinks = recorder();
+    expect(sim.gunsEnabled).toBe(true);
+
+    placeAgent(sim, 0, -25);
+    const agent = agentOf(sim);
+    agent.fireCooldown = 0;
+    stepUntil(sim, sinks, () => agent.state === 'ranged_fire');
+    expect(agent.aiming).toBe(true);
+
+    expect(toggleGunsEnabled(sim)).toBe(false);
+    expect(sim.gunsEnabled).toBe(false);
+    expect(agent.state).toBe('pursue');
+    expect(agent.aiming).toBe(false);
+    expect(agent.burstRemaining).toBe(0);
+
+    const fireBefore = sinks.agentEvents.filter((e) => e.type === 'fire').length;
+    stepFor(sim, sinks, 1);
+    expect(sinks.agentEvents.filter((e) => e.type === 'fire').length).toBe(fireBefore);
+    expect(agent.state).not.toBe('ranged_fire');
+
+    resetSimulation(sim);
+    expect(sim.gunsEnabled).toBe(false);
+
+    expect(toggleGunsEnabled(sim)).toBe(true);
+    expect(sim.gunsEnabled).toBe(true);
   });
 });

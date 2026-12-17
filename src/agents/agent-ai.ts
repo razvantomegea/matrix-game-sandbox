@@ -163,6 +163,7 @@ export function updateAgentAi(
         a.leapReplanTimer = AGENT.leapReplanSec;
       }
       if (
+        ctx.gunsEnabled &&
         d >= AGENT.rangedMinDist &&
         d <= AGENT.rangedMaxDist &&
         a.fireCooldown === 0 &&
@@ -193,6 +194,12 @@ export function updateAgentAi(
       stepLeap(a, world, dt);
       break;
     case 'ranged_fire': {
+      if (!ctx.gunsEnabled) {
+        a.aiming = false;
+        a.state = 'pursue';
+        a.stateTimer = 0;
+        break;
+      }
       a.yaw = faceYaw(a.pos, neo.pos);
       a.stateTimer -= dt;
       if (a.fireCooldown === 0 && a.stateTimer <= AGENT.fireHoldSec) {

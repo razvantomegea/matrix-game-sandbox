@@ -1,6 +1,7 @@
 import { Vector3 } from 'three';
 import {
   type AgentSystem,
+  abortAgentGuns,
   agentTargets,
   applyHitToAgent,
   applyImpactToAgents,
@@ -62,6 +63,7 @@ export interface Simulation {
   playerForward: Vector3;
   lastMove: { x: number; z: number };
   stoppingBullets: boolean;
+  gunsEnabled: boolean;
   life: LifePhase;
   dyingTimer: number;
   neoAttackSerial: number;
@@ -146,11 +148,18 @@ export function createSimulation(
     playerForward,
     lastMove: { x: 0, z: 0 },
     stoppingBullets: false,
+    gunsEnabled: true,
     life: 'alive',
     dyingTimer: 0,
     neoAttackSerial: 0,
     prevNeoPhase: 'none',
   };
+}
+
+export function toggleGunsEnabled(sim: Simulation): boolean {
+  sim.gunsEnabled = !sim.gunsEnabled;
+  if (!sim.gunsEnabled) abortAgentGuns(sim.agents);
+  return sim.gunsEnabled;
 }
 
 export function stepSimulation(
@@ -220,7 +229,13 @@ export function stepSimulation(
   };
   updateAgents(
     agents,
-    { world, neo, civilians, emit: (e) => handleAgentEvent(sim, e, sinks) },
+    {
+      world,
+      neo,
+      civilians,
+      gunsEnabled: sim.gunsEnabled,
+      emit: (e) => handleAgentEvent(sim, e, sinks),
+    },
     worldDt,
   );
 

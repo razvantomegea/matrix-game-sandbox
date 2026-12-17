@@ -53,6 +53,7 @@ export interface AgentAiContext {
   world: World;
   neo: NeoSnapshot;
   rng: () => number;
+  gunsEnabled: boolean;
 }
 
 export type AgentEvent =

@@ -40,11 +40,17 @@ function step(
   seconds: number,
   rng: () => number = () => 0.5,
   events: AgentEvent[] = [],
+  gunsEnabled = true,
 ): AgentEvent[] {
   let left = seconds;
   while (left > 1e-9) {
     const dt = Math.min(DT, left);
-    updateAgentAi(agent, { world, neo, rng }, dt, (e) => events.push(e));
+    updateAgentAi(
+      agent,
+      { world, neo, rng, gunsEnabled },
+      dt,
+      (e) => events.push(e),
+    );
     left -= dt;
   }
   return events;
@@ -179,7 +185,12 @@ describe('agent-ai', () => {
     miss.state = 'pursue';
     miss.pose.phase = 'none';
     for (let i = 0; i < 10; i += 1) {
-      updateAgentAi(miss, { world, neo, rng: () => 0.1 }, DT, () => {});
+      updateAgentAi(
+        miss,
+        { world, neo, rng: () => 0.1, gunsEnabled: true },
+        DT,
+        () => {},
+      );
     }
     expect(miss.state).not.toBe('dodge');
 
@@ -290,7 +301,7 @@ describe('agent-ai', () => {
     for (let i = 0; i < 30; i += 1) {
       updateAgentAi(
         nearWall,
-        { world: openWorld, neo: neoFlank, rng: () => 0.1 },
+        { world: openWorld, neo: neoFlank, rng: () => 0.1, gunsEnabled: true },
         DT,
         () => {},
       );
@@ -316,7 +327,12 @@ describe('agent-ai', () => {
     for (let i = 0; i < 120; i += 1) {
       updateAgentAi(
         kb,
-        { world: roofWorld, neo: neoAt(new Vector3(0, 0, 0)), rng: () => 0.5 },
+        {
+          world: roofWorld,
+          neo: neoAt(new Vector3(0, 0, 0)),
+          rng: () => 0.5,
+          gunsEnabled: true,
+        },
         DT,
         () => {},
       );
@@ -365,6 +381,34 @@ describe('agent-ai', () => {
     blocked.fireCooldown = 0;
     step(blocked, flatWorld([wall]), neo, DT);
     expect(blocked.state).toBe('pursue');
+  });
+
+  it('does not enter ranged_fire or emit fire when gunsEnabled is false', () => {
+    const world = flatWorld();
+    const agent = createAgentState('agent-0', new Vector3(0, 0, 0), 0);
+    agent.fireCooldown = 0;
+    const neo = neoAt(new Vector3(0, 0, -30));
+    const events: AgentEvent[] = [];
+    step(agent, world, neo, AGENT.drawSec + DT * 2, () => 0.5, events, false);
+    expect(agent.state).toBe('pursue');
+    expect(agent.aiming).toBe(false);
+    expect(events.filter((e) => e.type === 'fire')).toHaveLength(0);
+  });
+
+  it('aborts ranged_fire to pursue when gunsEnabled flips off mid-draw', () => {
+    const world = flatWorld();
+    const agent = createAgentState('agent-0', new Vector3(0, 0, 0), 0);
+    agent.fireCooldown = 0;
+    const neo = neoAt(new Vector3(0, 0, -30));
+    step(agent, world, neo, DT, () => 0.5);
+    expect(agent.state).toBe('ranged_fire');
+    expect(agent.aiming).toBe(true);
+
+    const events: AgentEvent[] = [];
+    step(agent, world, neo, DT, () => 0.5, events, false);
+    expect(agent.state).toBe('pursue');
+    expect(agent.aiming).toBe(false);
+    expect(events.filter((e) => e.type === 'fire')).toHaveLength(0);
   });
 });
 

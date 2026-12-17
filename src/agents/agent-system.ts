@@ -35,6 +35,7 @@ export interface AgentStepContext {
   neo: NeoSnapshot;
   civilians: CivilianSystem;
   emit: (e: AgentEvent) => void;
+  gunsEnabled?: boolean;
 }
 
 const BURST_BLOCKED = new Set(['staggered', 'knockback', 'downed', 'recover']);
@@ -67,6 +68,19 @@ export function createAgentSystem(
     respawnTimers.push(0);
   }
   return { agents, defeatedCount: 0, rng, respawnTimers };
+}
+
+export function abortAgentGuns(sys: AgentSystem): void {
+  for (const a of sys.agents) {
+    if (!isTargetable(a)) continue;
+    a.aiming = false;
+    a.burstRemaining = 0;
+    a.burstTimer = 0;
+    if (a.state === 'ranged_fire') {
+      a.state = 'pursue';
+      a.stateTimer = 0;
+    }
+  }
 }
 
 export function agentTargets(sys: AgentSystem): MeleeTarget[] {
@@ -244,7 +258,12 @@ export function updateAgents(
 
     updateAgentAi(
       a,
-      { world: ctx.world, neo: ctx.neo, rng: sys.rng },
+      {
+        world: ctx.world,
+        neo: ctx.neo,
+        rng: sys.rng,
+        gunsEnabled: ctx.gunsEnabled ?? true,
+      },
       worldDt,
       wrappedEmit,
     );

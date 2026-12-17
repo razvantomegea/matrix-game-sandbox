@@ -6,6 +6,7 @@ import { buildWorld } from '../collision';
 import { AGENT, CITY, PROJECTILE } from '../config';
 import type { AgentEvent } from './agent-ai';
 import {
+  abortAgentGuns,
   activeAgentCount,
   agentTargets,
   applyHitToAgent,
@@ -301,6 +302,48 @@ describe('agent-system', () => {
       );
     }
     expect(events.filter((e) => e.type === 'fire')).toHaveLength(3);
+  });
+
+  it('abortAgentGuns clears aim, burst, and ranged_fire; debug burst still fires while gunsEnabled false', () => {
+    const world = buildWorld([], 40);
+    const civilians = createCivilianSystem(world);
+    const sys = createAgentSystem(
+      world,
+      11,
+      new Vector3(0, 0, 0),
+      new Vector3(0, 0, -1),
+      1,
+    );
+    const agent = sys.agents[0];
+    if (!agent) throw new Error('missing');
+    agent.pos.set(0, 0, -20);
+    agent.state = 'ranged_fire';
+    agent.aiming = true;
+    agent.stateTimer = 1;
+    agent.burstRemaining = 2;
+    agent.burstTimer = 0.1;
+
+    abortAgentGuns(sys);
+    expect(agent.state).toBe('pursue');
+    expect(agent.aiming).toBe(false);
+    expect(agent.burstRemaining).toBe(0);
+    expect(agent.burstTimer).toBe(0);
+
+    triggerDebugBurst(sys, new Vector3(0, 0, 0));
+    const events: AgentEvent[] = [];
+    updateAgents(
+      sys,
+      {
+        world,
+        neo: neoSnap(),
+        civilians,
+        gunsEnabled: false,
+        emit: (e) => events.push(e),
+      },
+      1 / 120,
+    );
+    expect(events.filter((e) => e.type === 'fire')).toHaveLength(1);
+    expect(agent.state).not.toBe('ranged_fire');
   });
 
   it('threatAngle matches ahead / right / behind', () => {
