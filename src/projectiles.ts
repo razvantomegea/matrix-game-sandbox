@@ -1,5 +1,5 @@
 import { MathUtils, Vector3 } from 'three';
-import type { Box, World } from './collision';
+import { raycastWorld, type World } from './collision';
 import type { IncomingHit } from './combat';
 import { COMBAT, PLAYER, PROJECTILE } from './config';
 
@@ -122,74 +122,6 @@ export function spawnProjectile(
   return chosen;
 }
 
-function segmentBoxHitT(from: Vector3, to: Vector3, box: Box): number | null {
-  let tMin = 0;
-  let tMax = 1;
-
-  const axes: [number, number, number, number][] = [
-    [from.x, to.x - from.x, box.minX, box.maxX],
-    [from.y, to.y - from.y, 0, box.height],
-    [from.z, to.z - from.z, box.minZ, box.maxZ],
-  ];
-
-  for (const [start, delta, minB, maxB] of axes) {
-    if (Math.abs(delta) < 1e-8) {
-      if (start < minB || start > maxB) {
-        return null;
-      }
-    } else {
-      let t1 = (minB - start) / delta;
-      let t2 = (maxB - start) / delta;
-      if (t1 > t2) {
-        const swap = t1;
-        t1 = t2;
-        t2 = swap;
-      }
-      tMin = Math.max(tMin, t1);
-      tMax = Math.min(tMax, t2);
-      if (tMin > tMax) {
-        return null;
-      }
-    }
-  }
-
-  return tMin;
-}
-
-function segmentWorldHitT(world: World, from: Vector3, to: Vector3): number | null {
-  let bestT: number | null = null;
-
-  if (to.y <= 0 && from.y >= 0) {
-    const dy = from.y - to.y;
-    bestT = dy > 1e-8 ? MathUtils.clamp(from.y / dy, 0, 1) : 0;
-  }
-
-  const minCx = Math.floor(Math.min(from.x, to.x) / world.cell) - 1;
-  const maxCx = Math.floor(Math.max(from.x, to.x) / world.cell) + 1;
-  const minCz = Math.floor(Math.min(from.z, to.z) / world.cell) - 1;
-  const maxCz = Math.floor(Math.max(from.z, to.z) / world.cell) + 1;
-  const seen = new Set<number>();
-
-  for (let cx = minCx; cx <= maxCx; cx += 1) {
-    for (let cz = minCz; cz <= maxCz; cz += 1) {
-      const bucket = world.grid.get(`${cx},${cz}`);
-      if (!bucket) continue;
-      for (const idx of bucket) {
-        if (seen.has(idx)) continue;
-        seen.add(idx);
-        const box = world.boxes[idx];
-        if (!box) continue;
-        const t = segmentBoxHitT(from, to, box);
-        if (t !== null && (bestT === null || t < bestT)) {
-          bestT = t;
-        }
-      }
-    }
-  }
-
-  return bestT;
-}
-
 function segmentPlayerHitT(
   from: Vector3,
   to: Vector3,
@@ -289,7 +221,7 @@ export function updateProjectiles(
       slot.pos.addScaledVector(slot.vel, worldDt);
       slot.age += worldDt;
 
-      const hitT = segmentWorldHitT(world, slot.prevPos, slot.pos);
+      const hitT = raycastWorld(world, slot.prevPos, slot.pos, 0)?.t ?? null;
       if (hitT !== null || slot.pos.y <= 0 || slot.age >= PROJECTILE.maxLifetimeSec) {
         slot.state = 'dead';
       }
@@ -320,7 +252,7 @@ export function updateProjectiles(
       opts.onRipple?.(slot.pos, slot.dir);
     }
 
-    const worldT = segmentWorldHitT(world, slot.prevPos, slot.pos);
+    const worldT = raycastWorld(world, slot.prevPos, slot.pos, 0)?.t ?? null;
     const playerT = segmentPlayerHitT(
       slot.prevPos,
       slot.pos,

@@ -30,6 +30,10 @@ export interface InputOptions {
   isLocked?: () => boolean;
   onToggleBulletTime?: () => void;
   onToggleHelp?: () => void;
+  onToggleCamera?: () => void;
+  onToggleDayNight?: () => void;
+  onToggleRain?: () => void;
+  onToggleColorGrade?: () => void;
 }
 
 export interface InputController {
@@ -104,6 +108,26 @@ export function createInput(options: InputOptions): InputController {
 
     if (e.code === 'KeyH') {
       options.onToggleHelp?.();
+      return;
+    }
+
+    if (e.code === 'KeyV') {
+      options.onToggleCamera?.();
+      return;
+    }
+
+    if (e.code === 'KeyN') {
+      options.onToggleDayNight?.();
+      return;
+    }
+
+    if (e.code === 'KeyR') {
+      options.onToggleRain?.();
+      return;
+    }
+
+    if (e.code === 'KeyG') {
+      options.onToggleColorGrade?.();
       return;
     }
 

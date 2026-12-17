@@ -44,6 +44,55 @@ export const CAMERA = {
   superFov: 100,
   fovEase: 8,
   superFovEase: 6,
+  tpDistance: 3.2,
+  tpSuperDistance: 4.6,
+  tpShoulderOffset: 0.42,
+  tpPivotHeight: 1.52,
+  tpHeightOffset: 0.26,
+  tpLookDistance: 16,
+  tpCollisionRadius: 0.22,
+  transitionEase: 10,
+  tpPullInEase: 28,
+  tpRecoverEase: 8,
+  tpSuperFovBoost: 6,
+  fpHideThreshold: 0.35,
+} as const;
+
+export const CIVILIAN = {
+  count: 20,
+  radius: 0.36,
+  walkSpeedMin: 1.15,
+  walkSpeedMax: 1.75,
+  fleeSpeed: 4.8,
+  activeRadius: 95,
+  spawnMinRadius: 18,
+  lookUpRadius: 45,
+  panicRadius: 55,
+  lookUpSec: 2.2,
+  fleeSec: 4.5,
+} as const;
+
+export const ATMOSPHERE = {
+  dayTransitionEase: 2.2,
+  wetTransitionEase: 1.8,
+  sunElevationDeg: 38,
+  sunAzimuthDeg: 145,
+  dayFogColor: 0x9ab8cc,
+  dayFogDensity: 0.00085,
+  nightEnvIntensity: 0.55,
+  dayEnvIntensity: 1.15,
+} as const;
+
+export const POST = {
+  bloomStrength: 0.28,
+  bloomRadius: 0.35,
+  bloomThreshold: 0.92,
+  gradeEase: 4,
+  vignetteIntensity: 0.22,
+  fpsFallbackThreshold: 55,
+  fpsWarmupSec: 5,
+  fpsMinSamples: 120,
+  fpsCooldownSec: 5,
 } as const;
 
 export const TIME = {

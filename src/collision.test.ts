@@ -5,6 +5,7 @@ import {
   buildWorld,
   groundHeightAt,
   nearestWall,
+  raycastWorld,
   resolveCollisions,
 } from './collision';
 
@@ -52,5 +53,51 @@ describe('collision', () => {
 
     const miss = nearestWall(world, new Vector3(-2.0, 10, 5), 0.8);
     expect(miss).toBeNull();
+  });
+
+  it('raycastWorld hits padded west face, interior t=0, rejects outward boundary, and hits ground', () => {
+    const world = buildWorld([tower], 20);
+    const pad = 0.22;
+
+    const exterior = raycastWorld(
+      world,
+      new Vector3(-2, 5, 5),
+      new Vector3(5, 5, 5),
+      pad,
+    );
+    expect(exterior).not.toBeNull();
+    expect(exterior?.point.x).toBeCloseTo(-pad, 5);
+    expect(exterior?.normal.x).toBeCloseTo(-1, 6);
+    expect(exterior?.normal.y).toBeCloseTo(0, 6);
+    expect(exterior?.normal.z).toBeCloseTo(0, 6);
+
+    const interior = raycastWorld(world, new Vector3(0, 5, 5), new Vector3(5, 5, 5), pad);
+    expect(interior?.t).toBe(0);
+
+    const outward = raycastWorld(
+      world,
+      new Vector3(-pad, 5, 5),
+      new Vector3(-3, 5, 5),
+      pad,
+    );
+    expect(outward).toBeNull();
+
+    const ground = raycastWorld(
+      world,
+      new Vector3(20, 2, 20),
+      new Vector3(20, -1, 20),
+      pad,
+    );
+    expect(ground).not.toBeNull();
+    expect(ground?.point.y).toBeCloseTo(pad, 5);
+    expect(ground?.normal.y).toBeCloseTo(1, 6);
+
+    const onFaceOutward = raycastWorld(
+      world,
+      new Vector3(0, 5, 5),
+      new Vector3(-3, 5, 5),
+      0,
+    );
+    expect(onFaceOutward).toBeNull();
   });
 });

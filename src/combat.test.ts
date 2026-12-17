@@ -7,6 +7,7 @@ import {
   dummyAsTarget,
   evaluateIncomingHit,
   type HitEvent,
+  strikeEnvelope,
   sweepMeleeHit,
   tickHitStop,
   triggerDummyBurst,
@@ -45,6 +46,31 @@ function stepCombat(
     remaining -= dt;
   }
 }
+
+describe('strikeEnvelope', () => {
+  it('returns negative windup, peak active near 1, decaying recovery, and 0 when none', () => {
+    const none = createCombatState();
+    expect(strikeEnvelope(none)).toBe(0);
+
+    const windup = createCombatState();
+    windup.phase = 'windup';
+    windup.phaseDuration = 0.05;
+    windup.phaseTime = 0.025;
+    expect(strikeEnvelope(windup)).toBeLessThan(0);
+
+    const active = createCombatState();
+    active.phase = 'active';
+    active.phaseDuration = 0.07;
+    active.phaseTime = 0.07;
+    expect(strikeEnvelope(active)).toBeCloseTo(1, 5);
+
+    const recovery = createCombatState();
+    recovery.phase = 'recovery';
+    recovery.phaseDuration = 0.1;
+    recovery.phaseTime = 0.05;
+    expect(strikeEnvelope(recovery)).toBeCloseTo(0.25, 5);
+  });
+});
 
 describe('combat combo and input buffer', () => {
   it('chains a 4-hit Wing Chun combo and resets to step 1 on the 5th strike or window expiry', () => {

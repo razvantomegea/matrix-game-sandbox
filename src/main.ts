@@ -10,7 +10,17 @@ import {
 } from 'three';
 import { createAtmosphere } from './atmosphere';
 import { createSoundEngine, type SoundEngine } from './audio';
+import { computeCameraFrame, createCameraRigState, toggleCameraMode } from './camera';
 import { createBrowserCanvas } from './canvas';
+import { loadCharacterAssets } from './characters/asset-loader';
+import {
+  createCivilianCrowdRenderer,
+  createCivilianSystem,
+  notifyCivilianHazard,
+  updateCivilians,
+} from './characters/civilians';
+import { createHumanoidActor } from './characters/human-rig';
+import { createCharacterMaterialLibrary } from './characters/materials';
 import { buildCity } from './city';
 import { buildWorld } from './collision';
 import {
@@ -24,7 +34,7 @@ import {
   updateCombat,
   updateDummy,
 } from './combat';
-import { CAMERA, FLIGHT, LOOP, PLAYER, TIME } from './config';
+import { CAMERA, CITY, FLIGHT, LOOP, PLAYER, TIME } from './config';
 import { createFxSystem } from './fx';
 import { type CrosshairState, createHud, requireElement } from './hud';
 import { createInput } from './input';
@@ -36,6 +46,7 @@ import {
   type GameEvent,
   updatePlayer,
 } from './player';
+import { createPostProcessor } from './postprocessing';
 import { createProjectileFx } from './projectile-fx';
 import {
   canStopBullets,
@@ -81,6 +92,7 @@ function main(): void {
   renderer.toneMapping = ACESFilmicToneMapping;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFShadowMap;
+  renderer.shadowMap.autoUpdate = false;
   renderer.autoClear = false;
   renderer.info.autoReset = false;
 
@@ -92,10 +104,78 @@ function main(): void {
   const city = buildCity();
   scene.add(city.group);
   const world = buildWorld(city.boxes, COLLISION_CELL);
-  const atmosphere = createAtmosphere(scene);
+  const atmosphere = createAtmosphere(scene, renderer);
   const fx = createFxSystem({ scene, makeCanvas: createBrowserCanvas });
   const projectileFx = createProjectileFx(scene);
   const rig = createFirstPersonRig(aspect);
+
+  const materialLib = createCharacterMaterialLibrary(CITY.seed ^ 0x9e37);
+  let neoActor = createHumanoidActor({
+    materials: materialLib.neo,
+    hasCoatTails: true,
+    hasSunglasses: true,
+    envMap: atmosphere.getEnvironmentTexture(),
+    envIntensity: atmosphere.getEnvironmentIntensity(),
+  });
+  scene.add(neoActor.root);
+  const civilians = createCivilianSystem(world, CITY.seed ^ 0x4c1b);
+  const civilianCrowd = createCivilianCrowdRenderer(civilians, materialLib);
+  scene.add(civilianCrowd.group);
+
+  const cameraRig = createCameraRigState();
+  const postProcessor = createPostProcessor({
+    renderer,
+    scene,
+    camera,
+    rig,
+    getExcludedFromGtao: () =>
+      neoActor.renderMode === 'shadow-only'
+        ? [atmosphere.sky, neoActor.root]
+        : [atmosphere.sky],
+  });
+
+  function syncEnvironment(): void {
+    const envMap = atmosphere.getEnvironmentTexture();
+    const envIntensity = atmosphere.getEnvironmentIntensity();
+    city.setEnvironmentState({
+      dayBlend: atmosphere.state.dayBlend,
+      wetness: atmosphere.state.wetness,
+      envMap,
+      envIntensity,
+    });
+    materialLib.setEnvironment(envMap, envIntensity);
+    postProcessor.setDayBlend(atmosphere.state.dayBlend);
+  }
+  syncEnvironment();
+
+  loadCharacterAssets()
+    .then((pack) => {
+      for (const err of pack.errors) {
+        console.warn(`[characters] Failed to load ${err.role} model: ${err.message}`);
+      }
+      const envMap = atmosphere.getEnvironmentTexture();
+      const envIntensity = atmosphere.getEnvironmentIntensity();
+      if (pack.models.neo) {
+        const renderMode = neoActor.renderMode;
+        scene.remove(neoActor.root);
+        neoActor = createHumanoidActor({
+          materials: materialLib.neo,
+          hasCoatTails: true,
+          hasSunglasses: true,
+          loadedAsset: pack.models.neo,
+          envMap,
+          envIntensity,
+        });
+        neoActor.setRenderMode(renderMode);
+        scene.add(neoActor.root);
+      }
+      if (pack.models.civilian) {
+        civilianCrowd.applyLoadedAsset(pack.models.civilian, envMap, envIntensity);
+      }
+    })
+    .catch((err: unknown) => {
+      console.warn('[characters] Asset loader failed; using procedural rig', err);
+    });
 
   const state = createPlayerState(new Vector3(0, 0, 0));
   const previous = createPlayerState();
@@ -110,6 +190,7 @@ function main(): void {
   let elapsed = 0;
   let hitFlashSec = 0;
   let isStoppingBullets = false;
+  let lastMove = { x: 0, z: 0 };
 
   const input = createInput({
     getMode: () => state.mode,
@@ -120,6 +201,18 @@ function main(): void {
       }
     },
     onToggleHelp: () => hud.toggleControls(),
+    onToggleCamera: () => {
+      toggleCameraMode(cameraRig);
+    },
+    onToggleDayNight: () => {
+      atmosphere.toggleDayNight();
+    },
+    onToggleRain: () => {
+      atmosphere.toggleRain();
+    },
+    onToggleColorGrade: () => {
+      postProcessor.toggleColorGrade();
+    },
   });
   input.attach(window, document);
 
@@ -129,6 +222,9 @@ function main(): void {
   const emit = (e: GameEvent): void => {
     fx.onEvent(e);
     sound?.onGameEvent(e);
+    if (e.type === 'launch' || e.type === 'impact' || e.type === 'boom') {
+      notifyCivilianHazard(civilians, e.type, e.pos);
+    }
   };
 
   const loop = createLoop(
@@ -146,7 +242,9 @@ function main(): void {
         triggerDummyBurst(dummy);
       }
 
-      updatePlayer(state, input.consumeIntent(), world, playerDt, emit);
+      const intent = input.consumeIntent();
+      lastMove = intent.move;
+      updatePlayer(state, intent, world, playerDt, emit);
 
       const cosPitch = Math.cos(state.pitch);
       playerForward.set(
@@ -162,6 +260,7 @@ function main(): void {
         targets: [dummyAsTarget(dummy)],
         onSwing: (kind, comboStep) => {
           sound?.playWhoosh(kind, comboStep);
+          notifyCivilianHazard(civilians, 'combat', state.pos);
           fx.addCameraPunch(playerForward.clone().multiplyScalar(0.022));
         },
         onHit: (hit) => {
@@ -188,10 +287,13 @@ function main(): void {
             .normalize();
           spawnProjectile(projectiles, muzzleOrigin, aimDir);
           sound?.playGunshot();
+          notifyCivilianHazard(civilians, 'gunfire', muzzleOrigin);
           fx.spawnSparks(muzzleOrigin, 'impact');
         },
         world,
       );
+
+      updateCivilians(civilians, world, state.pos, worldDt);
 
       isStoppingBullets = canStopBullets(combatInput.stopBullets, timeScale.active);
       const slowFactor = Math.max(
@@ -282,6 +384,7 @@ function main(): void {
     camera.aspect = nextAspect;
     camera.updateProjectionMatrix();
     rig.resize(nextAspect);
+    postProcessor.resize(window.innerWidth, window.innerHeight, renderer.getPixelRatio());
   });
 
   const interpolatedPos = new Vector3();
@@ -326,41 +429,78 @@ function main(): void {
       interpolatedPos.z,
     );
 
+    const worldDt = paused || hitStopped ? 0 : dt * timeScale.world;
+    const rigDt = paused || hitStopped ? 0 : dt * timeScale.player;
+    atmosphere.update(state.pos, worldDt, paused || hitStopped ? 0 : dt);
+    syncEnvironment();
+
     if (!paused) {
-      const worldDt = hitStopped ? 0 : dt * timeScale.world;
-      const rigDt = hitStopped ? 0 : dt * timeScale.player;
       if (!hitStopped) {
-        atmosphere.update(state.pos, worldDt);
         projectileFx.sync(projectiles, worldDt);
         projectileFx.updateDummy(dummy);
-        rig.update(rigDt, {
-          combat,
-          mode: state.mode,
-          speed,
-          wallSide: state.wallSide,
-          stoppingBullets: isStoppingBullets,
-        });
       }
       fx.update(worldDt, dt, eyePos);
       sound?.setFlightWind(speed, state.mode === 'flying', paused);
       sound?.setFreezeHum(isStoppingBullets, frozenProjectileCount(projectiles), paused);
     }
 
-    const shake = fx.getShakeOffset();
-    const punch = fx.getPunchOffset();
-    camera.position.set(
-      eyePos.x + shake.x + punch.x,
-      eyePos.y + shake.y + punch.y,
-      eyePos.z + shake.z + punch.z,
+    const viewPitch = MathUtils.lerp(previous.pitch, state.pitch, alpha);
+    const viewYaw = MathUtils.lerp(previous.yaw, state.yaw, alpha);
+    const viewRoll = MathUtils.lerp(previous.roll, state.roll, alpha);
+
+    neoActor.update(rigDt, {
+      pos: interpolatedPos,
+      yaw: viewYaw,
+      pitch: viewPitch,
+      roll: viewRoll,
+      horizontalSpeed: Math.hypot(state.vel.x, state.vel.z),
+      verticalVel: state.vel.y,
+      forwardMove: lastMove.z,
+      strafeMove: lastMove.x,
+      mode: state.mode,
+      wallSide: state.wallSide,
+      combat,
+      bulletTimeActive: timeScale.active,
+      stoppingBullets: isStoppingBullets,
+    });
+    civilianCrowd.sync(civilians, worldDt);
+
+    const camFrame = computeCameraFrame(
+      cameraRig,
+      {
+        interpolatedPos,
+        eyePos,
+        yaw: viewYaw,
+        pitch: viewPitch,
+        roll: viewRoll,
+        baseFov: state.fov,
+        mode: state.mode,
+        speed,
+        shakeOffset: fx.getShakeOffset(),
+        punchOffset: fx.getPunchOffset(),
+      },
+      world,
+      paused ? 0 : dt,
     );
-    camera.rotation.set(
-      MathUtils.lerp(previous.pitch, state.pitch, alpha),
-      MathUtils.lerp(previous.yaw, state.yaw, alpha),
-      MathUtils.lerp(previous.roll, state.roll, alpha),
-    );
-    if (Math.abs(camera.fov - state.fov) > 0.01) {
-      camera.fov = state.fov;
+    camera.position.copy(camFrame.position);
+    camera.rotation.set(camFrame.pitch, camFrame.yaw, camFrame.roll);
+    if (Math.abs(camera.fov - camFrame.fov) > 0.01) {
+      camera.fov = camFrame.fov;
       camera.updateProjectionMatrix();
+    }
+    if (neoActor.renderMode !== camFrame.neoRenderMode) {
+      neoActor.setRenderMode(camFrame.neoRenderMode);
+    }
+    postProcessor.setOverlayEnabled(camFrame.showFirstPersonRig);
+
+    if (!paused && !hitStopped && camFrame.showFirstPersonRig) {
+      rig.update(rigDt, {
+        combat,
+        mode: state.mode,
+        speed,
+        wallSide: state.wallSide,
+        stoppingBullets: isStoppingBullets,
+      });
     }
 
     const slowFactor = (1 - timeScale.world) / (1 - TIME.worldSlow);
@@ -386,12 +526,11 @@ function main(): void {
         : 0,
     );
 
+    renderer.shadowMap.needsUpdate = true;
     renderer.info.reset();
-    renderer.clear();
-    renderer.render(scene, camera);
-    rig.render(renderer);
+    postProcessor.render(dt);
 
-    if (import.meta.env.DEV && !paused && rawDt > 0) {
+    if (!paused && rawDt > 0) {
       statsClockSec += rawDt;
       statsRefreshAccSec += rawDt;
       frameSamples.push({ atSec: statsClockSec, dt: rawDt });
@@ -407,9 +546,15 @@ function main(): void {
           sorted.length % 2 === 1
             ? (sorted[mid] ?? rawDt)
             : ((sorted[mid - 1] ?? rawDt) + (sorted[mid] ?? rawDt)) / 2;
-        hud.setStats(
-          `${(1 / median).toFixed(0)} FPS (median) · ${city.buildingMeshCount} building meshes · ${renderer.info.render.calls} calls`,
+        const medianFps = 1 / median;
+        atmosphere.setRainScale(
+          postProcessor.reportMedianFps(medianFps, statsClockSec, frameSamples.length),
         );
+        if (import.meta.env.DEV) {
+          hud.setStats(
+            `${medianFps.toFixed(0)} FPS (median) · ${city.buildingMeshCount} building meshes · ${renderer.info.render.calls} calls`,
+          );
+        }
       }
     }
   }

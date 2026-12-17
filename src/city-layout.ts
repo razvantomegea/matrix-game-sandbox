@@ -35,6 +35,11 @@ export function mulberry32(seed: number): () => number {
   };
 }
 
+export function blockMinCoord(index: number, blockCount: number): number {
+  const pitch = CITY.blockSize + CITY.streetWidth;
+  return (index - blockCount / 2) * pitch + CITY.streetWidth / 2;
+}
+
 export function generateCityLayout(rng: () => number): CityLayout {
   const boxes: Box[] = [];
   const archetypes: [TransformSpec[], TransformSpec[], TransformSpec[]] = [[], [], []];
@@ -45,15 +50,14 @@ export function generateCityLayout(rng: () => number): CityLayout {
   const lampHeads: TransformSpec[] = [];
   const neonSigns: TransformSpec[] = [];
 
-  const pitch = CITY.blockSize + CITY.streetWidth;
   const halfBlocksX = CITY.blocksX / 2;
   const halfBlocksZ = CITY.blocksZ / 2;
   const maxBlocks = Math.max(CITY.blocksX, CITY.blocksZ);
 
   for (let bx = 0; bx < CITY.blocksX; bx += 1) {
-    const blockMinX = (bx - halfBlocksX) * pitch + CITY.streetWidth / 2;
+    const blockMinX = blockMinCoord(bx, CITY.blocksX);
     for (let bz = 0; bz < CITY.blocksZ; bz += 1) {
-      const blockMinZ = (bz - halfBlocksZ) * pitch + CITY.streetWidth / 2;
+      const blockMinZ = blockMinCoord(bz, CITY.blocksZ);
 
       lampPoles.push(
         { x: blockMinX - 1.5, y: 0, z: blockMinZ - 1.5, sx: 1, sy: 1, sz: 1 },

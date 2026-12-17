@@ -13,7 +13,7 @@ import {
   type WebGLRenderer,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { CombatState } from './combat';
+import { type CombatState, strikeEnvelope } from './combat';
 import { PLAYER } from './config';
 import type { Mode } from './player';
 
@@ -29,6 +29,7 @@ export interface FirstPersonRig {
   update(dt: number, input: RigUpdateInput): void;
   resize(aspect: number): void;
   render(renderer: WebGLRenderer): void;
+  renderScene(renderer: WebGLRenderer): void;
 }
 
 interface LimbTarget {
@@ -99,21 +100,6 @@ function buildBootGeometry(): BufferGeometry {
   sole.translate(0, -0.055, -0.14);
 
   return mergeGeometries([bootShaft, foot, sole]);
-}
-
-function strikeEnvelope(state: CombatState): number {
-  const denom = Math.max(0.001, state.phaseDuration);
-  const t = MathUtils.clamp(state.phaseTime / denom, 0, 1);
-  if (state.phase === 'windup') {
-    return -0.22 * Math.sin(t * Math.PI * 0.5);
-  }
-  if (state.phase === 'active') {
-    return MathUtils.lerp(-0.22, 1, Math.min(1, t * 1.35));
-  }
-  if (state.phase === 'recovery') {
-    return (1 - t) * (1 - t);
-  }
-  return 0;
 }
 
 function dampGroup(
@@ -410,14 +396,19 @@ export function createFirstPersonRig(aspect: number): FirstPersonRig {
     camera.updateProjectionMatrix();
   }
 
+  function renderScene(renderer: WebGLRenderer): void {
+    renderer.render(scene, camera);
+  }
+
   function render(renderer: WebGLRenderer): void {
     renderer.clearDepth();
-    renderer.render(scene, camera);
+    renderScene(renderer);
   }
 
   return {
     update,
     resize,
     render,
+    renderScene,
   };
 }

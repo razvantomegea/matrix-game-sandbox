@@ -86,6 +86,57 @@ describe('createInput', () => {
     expect(step2.descend).toBe(true);
   });
 
+  it('fires V/N/R/G toggles once on non-repeat while locked and never on repeat or unlocked', () => {
+    let camera = 0;
+    let dayNight = 0;
+    let rain = 0;
+    let grade = 0;
+    let locked = true;
+    const input = createInput({
+      getMode: () => 'ground',
+      isLocked: () => locked,
+      onToggleCamera: () => {
+        camera += 1;
+      },
+      onToggleDayNight: () => {
+        dayNight += 1;
+      },
+      onToggleRain: () => {
+        rain += 1;
+      },
+      onToggleColorGrade: () => {
+        grade += 1;
+      },
+    });
+
+    input.onKeyDown({ code: 'KeyV', repeat: false }, 1);
+    input.onKeyDown({ code: 'KeyV', repeat: true }, 2);
+    input.onKeyDown({ code: 'KeyN', repeat: false }, 3);
+    input.onKeyDown({ code: 'KeyN', repeat: true }, 4);
+    input.onKeyDown({ code: 'KeyR', repeat: false }, 5);
+    input.onKeyDown({ code: 'KeyR', repeat: true }, 6);
+    input.onKeyDown({ code: 'KeyG', repeat: false }, 7);
+    input.onKeyDown({ code: 'KeyG', repeat: true }, 8);
+    expect({ camera, dayNight, rain, grade }).toEqual({
+      camera: 1,
+      dayNight: 1,
+      rain: 1,
+      grade: 1,
+    });
+
+    locked = false;
+    input.onKeyDown({ code: 'KeyV', repeat: false }, 9);
+    input.onKeyDown({ code: 'KeyN', repeat: false }, 10);
+    input.onKeyDown({ code: 'KeyR', repeat: false }, 11);
+    input.onKeyDown({ code: 'KeyG', repeat: false }, 12);
+    expect({ camera, dayNight, rain, grade }).toEqual({
+      camera: 1,
+      dayNight: 1,
+      rain: 1,
+      grade: 1,
+    });
+  });
+
   it('captures LMB punch, MMB/KeyF kick, RMB guard hold, KeyE hold, non-repeat KeyT, and clears on resetHeld', () => {
     let locked = true;
     const input = createInput({

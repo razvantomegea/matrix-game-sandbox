@@ -71,6 +71,21 @@ export interface CombatState {
   timeSinceDamage: number;
 }
 
+export function strikeEnvelope(state: CombatState): number {
+  const denom = Math.max(0.001, state.phaseDuration);
+  const t = MathUtils.clamp(state.phaseTime / denom, 0, 1);
+  if (state.phase === 'windup') {
+    return -0.22 * Math.sin(t * Math.PI * 0.5);
+  }
+  if (state.phase === 'active') {
+    return MathUtils.lerp(-0.22, 1, Math.min(1, t * 1.35));
+  }
+  if (state.phase === 'recovery') {
+    return (1 - t) * (1 - t);
+  }
+  return 0;
+}
+
 export interface DummyState {
   id: string;
   anchor: Vector3;
