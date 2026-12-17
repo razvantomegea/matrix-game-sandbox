@@ -1,7 +1,11 @@
 import { get2dContext } from './canvas';
 
+export type CrosshairState = 'idle' | 'hit' | 'parry' | 'guard' | 'palm';
+
 export interface Hud {
   setFocus(value: number): void;
+  setHealth(value: number): void;
+  setCrosshairState(state: CrosshairState): void;
   toggleControls(): void;
   setVignette(opacity: number): void;
   drawSpeedLines(intensity: number): void;
@@ -66,6 +70,8 @@ function createDigitalRain(canvas: HTMLCanvasElement): {
 
 export function createHud(): Hud {
   const focusBar = requireElement('focus-bar', HTMLProgressElement);
+  const healthBar = requireElement('health-bar', HTMLProgressElement);
+  const crosshair = requireElement('crosshair', HTMLElement);
   const controls = requireElement('controls', HTMLElement);
   const vignette = requireElement('vignette', HTMLElement);
   const speedLines = requireElement('speed-lines', HTMLCanvasElement);
@@ -76,6 +82,7 @@ export function createHud(): Hud {
   const rainCanvas = requireElement('rain-canvas', HTMLCanvasElement);
   const rain = createDigitalRain(rainCanvas);
   const speedCtx = get2dContext(speedLines);
+  let lastCrosshairState: CrosshairState = 'idle';
 
   const resizeSpeedLines = (): void => {
     speedLines.width = window.innerWidth;
@@ -87,6 +94,15 @@ export function createHud(): Hud {
   return {
     setFocus(value) {
       focusBar.value = value;
+    },
+    setHealth(value) {
+      healthBar.value = Math.max(0, Math.min(1, value));
+    },
+    setCrosshairState(state) {
+      if (state !== lastCrosshairState) {
+        lastCrosshairState = state;
+        crosshair.dataset.state = state;
+      }
     },
     toggleControls() {
       controls.hidden = !controls.hidden;

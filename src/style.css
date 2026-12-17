@@ -89,8 +89,52 @@ body {
   width: 10px;
   height: 10px;
   translate: -50% -50%;
+  scale: 1;
+  rotate: 0deg;
   border: 1px solid var(--color-glow);
   border-radius: 50%;
+  pointer-events: none;
+  transition:
+    border-color 0.1s ease-out,
+    box-shadow 0.1s ease-out,
+    border-radius 0.1s ease-out;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #crosshair {
+    transition:
+      scale 0.09s ease-out,
+      rotate 0.12s ease-out,
+      border-color 0.1s ease-out,
+      box-shadow 0.1s ease-out,
+      border-radius 0.1s ease-out;
+  }
+}
+
+#crosshair[data-state="hit"] {
+  scale: 1.45;
+  border-color: #ffffff;
+  box-shadow: 0 0 10px var(--color-glow);
+}
+
+#crosshair[data-state="parry"] {
+  scale: 1.8;
+  border-color: #ffe77a;
+  box-shadow:
+    0 0 16px #ffe77a,
+    inset 0 0 6px var(--color-glow);
+}
+
+#crosshair[data-state="guard"] {
+  scale: 1.2;
+  rotate: 45deg;
+  border-radius: 2px;
+}
+
+#crosshair[data-state="palm"] {
+  scale: 1.6;
+  border-width: 2px;
+  box-shadow: 0 0 14px var(--color-glow);
 }
 
 .bar-group {
