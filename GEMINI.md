@@ -21,6 +21,7 @@ Build reliable software quickly while the engineer keeps ownership.
 - Never loosen a strictness config (tsconfig, linter, clippy, mypy, warning flags) to make something pass.
 - Never bypass a guard (agent hook, git hook, CI, lint rule) and never use `--no-verify`. If something is blocked, stop and ask the human.
 - **Correct before small or fast:** correct > clear > small; hard rules are never traded off. When the correct path is blocked, or costs more than the request implies, stop and ask; never substitute an easier path. Forbidden shortcuts: `implement-change/INTEGRITY.md`.
+- **Fix at the owner, no workarounds** (INTEGRITY I15). **Code explains itself:** no new comment unless code cannot say it (SIMPLICITY rule 4).
 - Do not run package-manager or project scripts unless the request or verification requires it; otherwise name the command and wait.
 - **Verify, don't guess.** Confirm every path, symbol, command, config key, and third-party API in the repository or the installed version. If you cannot, say so; never invent it.
 
@@ -32,7 +33,8 @@ Minimize output tokens while preserving **correct > clear > small**:
 - **No tool narration:** Do not announce obvious reads, searches, or edits before or after running them. Report only findings, decisions, and blockers.
 - **Delta over dump:** Reference `path:line` or show minimal diffs. Never print full files or unchanged code blocks unless explicitly requested.
 - **Terse structure:** Prefer short bullets, tables, or single-line status over prose paragraphs. Omit explanations of self-evident code.
-- **Bounded logs:** For passing checks, show the exact command and final pass/count summary. Show full error output only on failure.
+- **Batch and order work:** Run independent reads and searches in parallel. Run the cheapest decisive check (type-check, one test) before full suites.
+- **Bounded logs:** Send long output to a scratch file; show the exact command, exit status and pass/count summary, and on failure only the decisive lines.
 - **Never cut quality:** Never omit required triage slots, risk trade-offs, mental-model explanations when the user is confused, or evidence labels to save tokens.
 
 ## Request triage (first reply to non-trivial work)

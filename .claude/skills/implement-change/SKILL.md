@@ -76,8 +76,8 @@ Follow [caveman](../caveman/SKILL.md) by default for routine progress; use full 
 3. **State:** source of truth, lifetime, concurrency, cleanup?
 4. **Simplicity:** can any added file, wrapper, or option be removed without loss?
 5. **Reuse:** each non-trivial new symbol searched (rule 9); no inlined domain values the repo externalizes (rule 10)?
-6. **Scope:** unrelated files intact; no new suppressions or loosened configs? Durable doc updated; no spec or plan narrative in comments?
-7. **Integrity:** no INTEGRITY item I1–I14 outside its Deviations rule?
+6. **Scope:** unrelated files intact; no new suppressions or loosened configs? Durable doc updated; no new comment beyond SIMPLICITY rule 4's exceptions?
+7. **Integrity:** no INTEGRITY item I1–I15 outside its Deviations rule?
 
 ## 6. Done
 

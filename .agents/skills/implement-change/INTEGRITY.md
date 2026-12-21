@@ -19,9 +19,10 @@ A **shortcut** is any change that turns a signal green, or makes a report look d
 9. **I9 Stubs, placeholders, or `TODO`s** left in a path reported as done.
 10. **I10 Claiming done, passing, or verified** while the check output is missing or red.
 11. **I11 Quietly narrowing scope:** dropping a requirement, call site, platform, or error path without saying so.
-12. **I12 Fixing the symptom** instead of the root cause (`diagnose-bug` §4).
+12. **I12 Fixing the symptom** instead of the root cause at its owner (`diagnose-bug` §4).
 13. **I13 Hiding flakiness:** re-running a check until it passes, or adding retries, sleeps, or longer timeouts to make it pass, instead of diagnosing it.
 14. **I14 Accepting AI-generated or copied code without reading every line.** It is untrusted until reviewed. Tool-generated artifacts (lockfiles, generated clients) are reviewed through their generator input.
+15. **I15 Workarounds:** leaving a known defect in place and coding around it from a caller (wrapper, flag, special case, patch) instead of fixing it at its owner; report one finding under I12 or I15, not both. Retries or backoff for documented transient failures (network, rate limits) and adapters that translate an external contract are not workarounds. A workaround for a third-party defect is a deviation: it needs the human's approval, a link to the upstream issue, and the condition for removing it, and is listed on the `Shortcuts:` line.
 
 ## Deviations
 

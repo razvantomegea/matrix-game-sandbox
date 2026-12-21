@@ -63,6 +63,7 @@ Challenge the design before writing it:
 4. Can a foreseeable requirement change mainly in one place?
 5. Does the plan reuse code with the same meaning, generalize shared knowledge at its second instance, and look-alike code only at its third (rules 9–10)?
 6. Does this plan write less than the alternatives while staying correct and readable?
+7. Does any step work around existing code instead of fixing or extending its owner (INTEGRITY I15)?
 
 ## 5. Test seams
 
