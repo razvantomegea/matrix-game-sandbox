@@ -1,4 +1,4 @@
-import { MathUtils, Vector3 } from 'three';
+import { Vector3 } from 'three';
 import { raycastWorld, type World } from './collision';
 import type { IncomingHit } from './combat';
 import { COMBAT, PLAYER, PROJECTILE } from './config';
@@ -135,20 +135,39 @@ function segmentPlayerHitT(
   height: number,
 ): number | null {
   const dx = to.x - from.x;
+  const dy = to.y - from.y;
   const dz = to.z - from.z;
   const fx = from.x - playerPos.x;
+  const fy = from.y - playerPos.y;
   const fz = from.z - playerPos.z;
-  const lenSq = dx * dx + dz * dz;
-  const t = lenSq > 1e-8 ? MathUtils.clamp(-(fx * dx + fz * dz) / lenSq, 0, 1) : 0;
-  const cx = from.x + dx * t;
-  const cy = from.y + (to.y - from.y) * t;
-  const cz = from.z + dz * t;
-  const distSq = (cx - playerPos.x) ** 2 + (cz - playerPos.z) ** 2;
+  let enterT = 0;
+  let exitT = 1;
 
-  if (distSq <= radius * radius && cy >= playerPos.y && cy <= playerPos.y + height) {
-    return t;
+  const lenSq = dx * dx + dz * dz;
+  const outsideSq = fx * fx + fz * fz - radius * radius;
+  if (lenSq > 1e-8) {
+    const closestT = -(fx * dx + fz * dz) / lenSq;
+    const halfChordSq = closestT * closestT - outsideSq / lenSq;
+    if (halfChordSq < 0) {
+      return null;
+    }
+    const halfChord = Math.sqrt(halfChordSq);
+    enterT = Math.max(enterT, closestT - halfChord);
+    exitT = Math.min(exitT, closestT + halfChord);
+  } else if (outsideSq > 0) {
+    return null;
   }
-  return null;
+
+  if (Math.abs(dy) > 1e-8) {
+    const feetT = -fy / dy;
+    const headT = (height - fy) / dy;
+    enterT = Math.max(enterT, Math.min(feetT, headT));
+    exitT = Math.min(exitT, Math.max(feetT, headT));
+  } else if (fy < 0 || fy > height) {
+    return null;
+  }
+
+  return enterT <= exitT ? enterT : null;
 }
 
 function isInsideFreezeCone(

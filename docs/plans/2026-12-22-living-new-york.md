@@ -179,7 +179,7 @@ export function resetTraffic(t: Traffic, playerPos: Vector3): void;
 
 **Recycling**, at most `recyclesPerStep` per step:
 - Driving: over 185 m away, off the map, or `waitSec > 20` and over 60 m away.
-- Wrecked: `settledSec > 12` and over 60 m away.
+- Wrecked: `settledSec > 12` and over 60 m away, or killed (`settledSec = Infinity`, C-04) at any distance.
 
 ### C-03 `src/collision.ts`
 `World` gains `movers: Box[]`; `buildWorld` returns `movers: []`. `slabBoxHit` becomes exported.
@@ -267,7 +267,7 @@ export function resetStreet(sim: Simulation): void;
   - chain: 0.5 × relative velocity
 - **Punch:** `brakeSec = 3` and a horn. The same applies to every wreck trigger when `sim.physics` is null.
 - **`stepStreet` order:**
-  1. Return if there are no cars.
+  1. If there are no cars, skip to rule 7, because a dive-bomb can still start ragdolls.
   2. Obstacles: player (radius 0.4, only below 3 m height), Agents, and people not claimed or ragdolling.
   3. `updateTraffic`, forwarding horns.
   4. Ram test.
@@ -449,6 +449,7 @@ Every step ends with `pnpm check` green, and existing test files are only added 
   - a ragdolled person is never returned by `claimNearestCivilian`
   - after 5 s the person walks again, upright, with zero root pitch and roll
   - `resetSimulation` mid-ragdoll leaves none
+  - with `trafficCount: 0` and physics on, a dive-bombed person still falls, then walks again after 5 s
 - Check: `pnpm vitest run src/physics.test.ts src/street.test.ts src/characters`.
 
 ### S-12 [O] · R-10, C-05 — Crossing
