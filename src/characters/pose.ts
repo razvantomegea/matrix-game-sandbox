@@ -1,6 +1,7 @@
 import { MathUtils, type Vector3 } from 'three';
 import type { CombatState } from '../combat';
 import type { Mode } from '../player';
+import type { StuntState } from '../stunts';
 import type { ProceduralHumanoidJoints } from './human-mesh';
 
 export interface HumanoidPoseInput {
@@ -21,6 +22,7 @@ export interface HumanoidPoseInput {
   panicking?: boolean;
   aiming?: boolean;
   staggered?: boolean;
+  stunt?: Readonly<StuntState>;
   vel?: Vector3;
   /** Wall-clock dt for strike-trail fade (R-12). */
   realDt?: number;

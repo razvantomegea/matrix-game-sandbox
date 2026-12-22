@@ -1,5 +1,6 @@
 import {
   AnimationMixer,
+  Box3,
   Euler,
   Group,
   type Material,
@@ -11,7 +12,8 @@ import {
 } from 'three';
 import type { NeoRenderMode } from '../camera';
 import type { CombatState } from '../combat';
-import { CIVILIAN, COMBAT, FLIGHT, PLAYER } from '../config';
+import { CIVILIAN, COMBAT, FLIGHT, PLAYER, STUNT } from '../config';
+import { isGroundStunt, type StuntKind, stuntProgress } from '../stunts';
 import {
   cloneLoadedCharacter,
   type LoadedCharacterAsset,
@@ -35,9 +37,22 @@ import {
 } from './human-mesh';
 import { advanceStride, type StrideState } from './locomotion';
 import { type HumanoidMaterialSet, upgradeLoadedModelMaterials } from './materials';
-import { createPose, type HumanoidPoseInput, JOINT_KEYS, set } from './pose';
+import {
+  blendTo,
+  createPose,
+  type Euler3,
+  type HumanoidPoseInput,
+  JOINT_KEYS,
+  set,
+} from './pose';
 import { poseLambda, solvePose, writeProceduralJoints } from './solve-pose';
 import { createStrikeTrail, type StrikeTrail, stepStrikeTrail } from './strike-trail';
+import {
+  createStuntPose,
+  type StuntPose,
+  sampleStuntPose,
+  stuntWeight,
+} from './stunt-poses';
 
 export type { Capsule, CoatCloth } from './coat-cloth';
 export type { HumanoidPoseInput } from './pose';
@@ -56,6 +71,13 @@ const BONE_KEYS = ['spine', 'chest', 'neck', 'head'] as const;
 const FOOT_LOCAL_Y = -SHIN_FOOT_LEN;
 const _pins = restPins();
 const _capsules = createLegCapsules();
+const _box = new Box3();
+const _turn = new Quaternion();
+const _turnEuler = new Euler();
+const _pivot = new Vector3();
+const _rootPos = new Vector3();
+const AXES = [0, 1, 2] as const;
+const STUNT_POSE_EASE = 30;
 
 function wrapPi(a: number): number {
   return Math.atan2(Math.sin(a), Math.cos(a));
@@ -65,11 +87,87 @@ function shortestDelta(from: number, to: number): number {
   return wrapPi(to - from);
 }
 
+interface StuntRig {
+  stuntPose: StuntPose;
+  stuntFade: number;
+  flip: Euler3;
+  groundWeight: number;
+  prevKind: StuntKind | null;
+  prevTime: number;
+  carryPose: StuntPose;
+  carryWeight: number;
+  flipCarry: Euler3;
+}
+
+function createStuntRig(): StuntRig {
+  return {
+    stuntPose: createStuntPose(),
+    stuntFade: 0,
+    flip: [0, 0, 0],
+    groundWeight: 0,
+    prevKind: null,
+    prevTime: 0,
+    carryPose: createStuntPose(),
+    carryWeight: 0,
+    flipCarry: [0, 0, 0],
+  };
+}
+
+function easeToUpright(angles: Euler3, dt: number): void {
+  for (const axis of AXES) {
+    const eased = MathUtils.damp(wrapPi(angles[axis]), 0, STUNT.poseCarryEase, dt);
+    angles[axis] = Math.abs(eased) < 1e-3 ? 0 : eased;
+  }
+}
+
+/** Advances the stunt pose and returns its blend weight over the normal pose. */
+function stepStuntRig(
+  r: StuntRig,
+  stunt: HumanoidPoseInput['stunt'],
+  dt: number,
+): number {
+  const fade = dt / STUNT.poseFadeSec;
+  if (!stunt || stunt.kind === null) {
+    r.prevKind = null;
+    r.stuntFade = Math.max(0, r.stuntFade - fade);
+    r.groundWeight = Math.max(0, r.groundWeight - fade);
+    easeToUpright(r.flip, dt);
+    return r.stuntFade;
+  }
+
+  if (stunt.kind !== r.prevKind || stunt.time < r.prevTime) {
+    for (const key of JOINT_KEYS)
+      set(r.carryPose.joints[key], ...r.stuntPose.joints[key]);
+    r.carryWeight = r.stuntFade;
+    for (const axis of AXES) r.flipCarry[axis] = wrapPi(r.flip[axis]);
+  }
+  r.carryWeight = Math.max(0, r.carryWeight - fade);
+  easeToUpright(r.flipCarry, dt);
+
+  const p = stuntProgress(stunt);
+  sampleStuntPose(r.stuntPose, stunt.kind, p, stunt.side);
+  for (const key of JOINT_KEYS) {
+    blendTo(r.stuntPose.joints[key], ...r.carryPose.joints[key], r.carryWeight);
+  }
+  for (const axis of AXES) r.flip[axis] = r.stuntPose.flip[axis] + r.flipCarry[axis];
+
+  const weight = Math.max(stuntWeight(p), r.carryWeight);
+  r.stuntFade = weight;
+  r.groundWeight = isGroundStunt(stunt.kind)
+    ? weight
+    : Math.max(0, r.groundWeight - fade);
+  r.prevKind = stunt.kind;
+  r.prevTime = stunt.time;
+  return weight;
+}
+
 export function createHumanoidActor(options: {
   materials: HumanoidMaterialSet;
   height?: number;
   hasCoatTails?: boolean;
   hasSunglasses?: boolean;
+  strikeTrail?: boolean;
+  outfit?: 'standard' | 'courier';
   loadedAsset?: LoadedCharacterAsset;
   envMap?: Texture | null;
   envIntensity?: number;
@@ -87,11 +185,13 @@ export function createHumanoidActor(options: {
   let dedicated: Material[] = options.materials.all;
   let coat: CoatCloth | null = null;
   let trail: StrikeTrail | null = null;
+  let loadedRoot: Object3D | null = null;
 
   if (options.loadedAsset) {
     const cloned = cloneLoadedCharacter(options.loadedAsset);
     cloned.root.rotation.y = Math.PI;
     body.add(cloned.root);
+    loadedRoot = cloned.root;
     bones = cloned.bones;
     dedicated = upgradeLoadedModelMaterials(
       cloned.root,
@@ -109,14 +209,52 @@ export function createHumanoidActor(options: {
       height,
       hasCoatTails,
       hasSunglasses: options.hasSunglasses ?? false,
+      outfit: options.outfit,
     });
     body.add(joints.root);
     if (hasCoatTails) {
       coat = createCoatCloth(options.materials.coat);
       root.add(coat.mesh);
       dedicated = [...dedicated, coat.mesh.material as Material];
+    }
+    if (options.strikeTrail ?? hasCoatTails) {
       trail = createStrikeTrail();
       root.add(trail.mesh);
+    }
+  }
+
+  const model = joints?.root ?? loadedRoot;
+  const modelBase = model?.quaternion.clone() ?? new Quaternion();
+  let modelTurned = false;
+  let stuntRig = createStuntRig();
+
+  function restoreModel(): void {
+    if (!model || !modelTurned) return;
+    model.quaternion.copy(modelBase);
+    model.position.set(0, 0, 0);
+    modelTurned = false;
+  }
+
+  function placeModel(weight: number, stunt: HumanoidPoseInput['stunt']): void {
+    const { flip, groundWeight } = stuntRig;
+    if (!model) return;
+    if (weight <= 0 && groundWeight <= 0 && flip.every((angle) => angle === 0)) {
+      restoreModel();
+      return;
+    }
+    modelTurned = true;
+    _turn.setFromEuler(_turnEuler.set(flip[0], flip[1], flip[2], 'YXZ'));
+    _pivot.set(0, rig.hipsHeight, 0);
+    model.quaternion.copy(_turn).multiply(modelBase);
+    model.position.copy(_pivot).sub(_pivot.applyQuaternion(_turn));
+    if (groundWeight <= 0) return;
+    if (joints) {
+      root.updateWorldMatrix(true, true);
+      const lowest =
+        _box.setFromObject(model, true).min.y - root.getWorldPosition(_rootPos).y;
+      model.position.y -= lowest * groundWeight;
+    } else if (stunt && isGroundStunt(stunt.kind)) {
+      model.position.y -= 0.5 * Math.sin(Math.PI * stuntProgress(stunt)) * groundWeight;
     }
   }
 
@@ -205,6 +343,15 @@ export function createHumanoidActor(options: {
         stanceActive,
       );
 
+      const stuntBlend = stepStuntRig(stuntRig, input.stunt, safeDt);
+      if (stuntBlend > 0) {
+        for (const key of JOINT_KEYS) {
+          blendTo(rig.pose[key], ...stuntRig.stuntPose.joints[key], stuntBlend);
+        }
+        for (const axis of AXES) rig.pose.hipsOffset[axis] *= 1 - stuntBlend;
+        rig.pose.bodyYaw *= 1 - stuntBlend;
+      }
+
       if (combat && rig.prevPhase !== 'recovery' && combat.phase === 'recovery') {
         rig.bodyYaw = wrapPi(rig.bodyYaw);
       }
@@ -223,7 +370,9 @@ export function createHumanoidActor(options: {
         actor.root.rotation.y = input.yaw;
       }
 
-      const lambda = poseLambda(combat, !!input.bulletTimeActive);
+      const lambda = input.stunt?.kind
+        ? STUNT_POSE_EASE
+        : poseLambda(combat, !!input.bulletTimeActive);
       const direct = !Number.isFinite(lambda);
       if (direct) rig.bodyYaw = rig.pose.bodyYaw;
       else {
@@ -256,6 +405,8 @@ export function createHumanoidActor(options: {
           rig.hitStopVibe,
         );
       }
+
+      placeModel(stuntBlend, input.stunt);
 
       if (mixer) mixer.update(safeDt);
       else {
@@ -313,6 +464,8 @@ export function createHumanoidActor(options: {
       if (trail) trail.mesh.visible = visible;
     },
     reset() {
+      stuntRig = createStuntRig();
+      restoreModel();
       rig.stanceTimer = 0;
       rig.bodyYaw = 0;
       rig.prevYaw = Number.NaN;

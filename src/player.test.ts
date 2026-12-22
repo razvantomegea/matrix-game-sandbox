@@ -3,7 +3,14 @@ import { describe, expect, it } from 'vitest';
 import { buildWorld } from './collision';
 import { FLIGHT, LOOP, PLAYER } from './config';
 import { createInput } from './input';
-import { createPlayerState, type GameEvent, type Intent, updatePlayer } from './player';
+import {
+  createPlayerState,
+  type GameEvent,
+  type Intent,
+  type PlayerState,
+  updatePlayer,
+} from './player';
+import { stuntProgress } from './stunts';
 
 function idleIntent(overrides: Partial<Intent> = {}): Intent {
   return {
@@ -432,5 +439,194 @@ describe('updatePlayer', () => {
     expect(s.vel.y).toBe(0);
     expect(s.wallSide).toBe(0);
     expect(events.map((e) => e.type)).toEqual(['land']);
+  });
+});
+
+describe('stunts', () => {
+  const flat = () => buildWorld([], 40);
+
+  function step(
+    s: PlayerState,
+    world: ReturnType<typeof buildWorld>,
+    overrides: Partial<Intent> = {},
+    dt = LOOP.fixedDt,
+  ): void {
+    updatePlayer(s, idleIntent(overrides), world, dt, () => {});
+  }
+
+  function stepUntil(
+    s: PlayerState,
+    world: ReturnType<typeof buildWorld>,
+    done: () => boolean,
+    overrides: Partial<Intent> = {},
+  ): void {
+    for (let n = 0; n < 600 && !done(); n += 1) step(s, world, overrides);
+    expect(done()).toBe(true);
+  }
+
+  const forward = { move: { x: 0, z: 1 }, sprint: true };
+
+  function sliding(world = flat(), spawn = new Vector3()): PlayerState {
+    const s = createPlayerState(spawn);
+    step(s, world, { ...forward, stunt: true });
+    expect(s.stunt.kind).toBe('slide');
+    return s;
+  }
+
+  function jumping(world: ReturnType<typeof buildWorld>, steps: number): PlayerState {
+    const s = createPlayerState();
+    step(s, world, { jump: true });
+    for (let n = 0; n < steps; n += 1) step(s, world);
+    expect(s.mode).toBe('air');
+    return s;
+  }
+
+  it('starts the stunt the situation calls for', () => {
+    const world = flat();
+    const sweep = createPlayerState();
+    step(sweep, world, { stunt: true });
+    expect(sweep.stunt.kind).toBe('sweep');
+
+    const roll = createPlayerState();
+    step(roll, world, { move: { x: -1, z: 0 }, stunt: true });
+    expect(roll.stunt).toMatchObject({ kind: 'sideRoll', side: -1 });
+
+    expect(sliding().stunt.entrySpeed).toBe(PLAYER.sprintSpeed);
+
+    const twist = jumping(world, 10);
+    step(twist, world, { stunt: true });
+    expect(twist.stunt).toMatchObject({ kind: 'aerialTwist', twistUsed: true });
+
+    const flip = createPlayerState(new Vector3(0, 5, 0));
+    flip.mode = 'wallrun';
+    flip.wallSide = 1;
+    step(flip, world, { stunt: true });
+    expect(flip.stunt.kind).toBe('wallFlip');
+    expect(flip.mode).toBe('air');
+    expect(flip.vel.y).toBeGreaterThan(10);
+    expect(Math.hypot(flip.stunt.dirX, flip.stunt.dirZ)).toBeCloseTo(1);
+  });
+
+  it('flips off the wall it was running on', () => {
+    const world = buildWorld(
+      [{ minX: 1, maxX: 17, minZ: -200, maxZ: 60, height: 120 }],
+      40,
+    );
+    const s = createPlayerState(new Vector3(0.4, 5, 0));
+    s.mode = 'wallrun';
+    s.wallSide = 1;
+    step(s, world, { stunt: true });
+    expect(s.stunt).toMatchObject({ kind: 'wallFlip', dirX: -1 });
+    expect(s.vel.x).toBeLessThan(0);
+  });
+
+  it('starts nothing while flying or blocked', () => {
+    const world = flat();
+    const flying = createPlayerState(new Vector3(0, 20, 0));
+    flying.mode = 'flying';
+    step(flying, world, { stunt: true });
+    expect(flying.stunt.kind).toBeNull();
+
+    const blocked = createPlayerState();
+    blocked.stunt.blocked = true;
+    step(blocked, world, { stunt: true });
+    expect(blocked.stunt.kind).toBeNull();
+  });
+
+  it('rolls 3.6 m to the right', () => {
+    const world = flat();
+    const s = createPlayerState();
+    step(s, world, { move: { x: 1, z: 0 }, stunt: true });
+    stepUntil(s, world, () => s.stunt.kind === null);
+    expect(Math.abs(s.pos.x - 3.6)).toBeLessThan(0.1);
+  });
+
+  it('stops a slide outside a wall', () => {
+    const world = buildWorld(
+      [{ minX: -10, maxX: 10, minZ: -20, maxZ: -2, height: 40 }],
+      40,
+    );
+    const s = sliding(world);
+    stepUntil(s, world, () => s.stunt.kind === null, forward);
+    expect(s.pos.z).toBeGreaterThanOrEqual(-2 + PLAYER.radius - 1e-3);
+  });
+
+  it('keeps speed off a roof and turns a queued press into a twist', () => {
+    const world = buildWorld([{ minX: -5, maxX: 5, minZ: -7, maxZ: 5, height: 10 }], 40);
+    const plain = sliding(world, new Vector3(0, 10, 0));
+    stepUntil(plain, world, () => plain.mode === 'air', forward);
+    expect(plain.stunt.kind).toBeNull();
+    expect(Math.hypot(plain.vel.x, plain.vel.z)).toBeGreaterThan(6);
+
+    const queued = sliding(world, new Vector3(0, 10, 0));
+    stepUntil(queued, world, () => stuntProgress(queued.stunt) >= 0.7, forward);
+    step(queued, world, { ...forward, stunt: true });
+    stepUntil(queued, world, () => queued.mode === 'air', forward);
+    expect(queued.stunt.kind).toBe('aerialTwist');
+  });
+
+  it('chains from a late press, choosing by the speed asked for', () => {
+    const chain = (overrides: Partial<Intent>, pressAt: number): PlayerState => {
+      const world = flat();
+      const s = sliding(world);
+      stepUntil(s, world, () => stuntProgress(s.stunt) >= pressAt, forward);
+      step(s, world, { ...overrides, stunt: true });
+      stepUntil(s, world, () => s.stunt.time === 0, overrides);
+      return s;
+    };
+    expect(chain(forward, 0.7).stunt.kind).toBe('slide');
+    expect(chain({ move: { x: 0, z: 1 } }, 0.7).stunt.kind).toBe('sweep');
+    expect(chain(forward, 0.3).stunt.kind).toBeNull();
+  });
+
+  it.each([60, 6])('turns a late twist press into a landing roll (%i steps)', (at) => {
+    const world = flat();
+    const s = jumping(world, at);
+    step(s, world, { stunt: true });
+    stepUntil(s, world, () => stuntProgress(s.stunt) >= 0.7);
+    step(s, world, { stunt: true });
+    stepUntil(s, world, () => s.mode === 'ground');
+    expect(s.stunt.kind).toBe('landingRoll');
+  });
+
+  it('discards an armed roll when blocked at touchdown', () => {
+    const world = flat();
+    const s = jumping(world, 0);
+    stepUntil(s, world, () => s.vel.y <= -8);
+    step(s, world, { stunt: true });
+    expect(s.stunt).toMatchObject({ kind: null, landingArmed: true });
+    s.stunt.blocked = true;
+    stepUntil(s, world, () => s.mode === 'ground');
+    expect(s.stunt).toMatchObject({ kind: null, landingArmed: false });
+  });
+
+  it('allows one twist per jump', () => {
+    const world = flat();
+    const s = jumping(world, 1);
+    step(s, world, { stunt: true });
+    stepUntil(s, world, () => s.stunt.kind === null);
+    expect(s.mode).toBe('air');
+    step(s, world, { stunt: true });
+    expect(s.stunt).toMatchObject({ kind: null, landingArmed: false });
+  });
+
+  it('lets jump cancel a ground stunt only late', () => {
+    const world = flat();
+    const s = sliding(world);
+    stepUntil(s, world, () => stuntProgress(s.stunt) >= 0.3, forward);
+    step(s, world, { ...forward, jump: true });
+    expect(s.stunt.kind).toBe('slide');
+    stepUntil(s, world, () => stuntProgress(s.stunt) >= 0.7, forward);
+    step(s, world, { ...forward, jump: true });
+    expect(s.stunt.kind).toBeNull();
+    expect(s.vel.y).toBeGreaterThan(0);
+  });
+
+  it('drops the stunt when flight starts', () => {
+    const world = flat();
+    const s = sliding(world);
+    step(s, world, { ...forward, jump: true, doubleTap: true });
+    expect(s.mode).toBe('flying');
+    expect(s.stunt.kind).toBeNull();
   });
 });

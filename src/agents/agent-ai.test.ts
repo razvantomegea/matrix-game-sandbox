@@ -45,12 +45,7 @@ function step(
   let left = seconds;
   while (left > 1e-9) {
     const dt = Math.min(DT, left);
-    updateAgentAi(
-      agent,
-      { world, neo, rng, gunsEnabled },
-      dt,
-      (e) => events.push(e),
-    );
+    updateAgentAi(agent, { world, neo, rng, gunsEnabled }, dt, (e) => events.push(e));
     left -= dt;
   }
   return events;

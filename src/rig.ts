@@ -1,6 +1,7 @@
 import {
   BoxGeometry,
   type BufferGeometry,
+  type Color,
   CylinderGeometry,
   DirectionalLight,
   Group,
@@ -39,6 +40,7 @@ export interface RigUpdateInput {
 
 export interface FirstPersonRig {
   update(dt: number, input: RigUpdateInput): void;
+  setOutfitColors(sleeve: Color, trouser: Color): void;
   resize(aspect: number): void;
   render(renderer: WebGLRenderer): void;
   renderScene(renderer: WebGLRenderer): void;
@@ -285,6 +287,7 @@ export function createFirstPersonRig(aspect: number): FirstPersonRig {
     roughness: 0.86,
     metalness: 0.08,
   });
+  const trouserMat = coatMat.clone();
   const leatherMat = new MeshStandardMaterial({
     color: 0x121815,
     emissive: 0x082214,
@@ -314,7 +317,7 @@ export function createFirstPersonRig(aspect: number): FirstPersonRig {
   const shinGeo = new CylinderGeometry(0.072, 0.084, 0.56, 12);
   shinGeo.rotateX(Math.PI / 2);
   shinGeo.translate(0, 0, 0.28);
-  const legTrouser = new Mesh(shinGeo, coatMat);
+  const legTrouser = new Mesh(shinGeo, trouserMat);
   const legBoot = new Mesh(buildBootGeometry(), leatherMat);
   legGroup.add(legTrouser, legBoot);
   legGroup.position.set(0.06, -0.58, -0.32);
@@ -414,8 +417,14 @@ export function createFirstPersonRig(aspect: number): FirstPersonRig {
     renderScene(renderer);
   }
 
+  function setOutfitColors(sleeve: Color, trouser: Color): void {
+    coatMat.color.copy(sleeve);
+    trouserMat.color.copy(trouser);
+  }
+
   return {
     update,
+    setOutfitColors,
     resize,
     render,
     renderScene,

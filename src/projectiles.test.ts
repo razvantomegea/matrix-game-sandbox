@@ -216,3 +216,33 @@ describe('projectile pool, collisions, and parry dispatch', () => {
     expect(hits).toEqual([COMBAT.bulletDamage]);
   });
 });
+
+describe('player hit height', () => {
+  function hits(bulletY: number, playerHeight?: number): number {
+    const sys = createProjectileSystem();
+    const world = buildWorld([], 40);
+    let count = 0;
+    spawnProjectile(sys, new Vector3(0, bulletY, -4), new Vector3(0, 0, 1));
+    for (let i = 0; i < 20; i += 1) {
+      updateProjectiles(sys, {
+        worldDt: 0.01,
+        realDt: 0.01,
+        world,
+        playerPos: new Vector3(),
+        playerForward: new Vector3(0, 0, -1),
+        playerHeight,
+        freezeActive: false,
+        onPlayerHit: () => {
+          count += 1;
+        },
+      });
+    }
+    return count;
+  }
+
+  it('lets a chest-high bullet pass over a low profile', () => {
+    expect(hits(1.3)).toBe(1);
+    expect(hits(1.3, 0.8)).toBe(0);
+    expect(hits(0.5, 0.8)).toBe(1);
+  });
+});

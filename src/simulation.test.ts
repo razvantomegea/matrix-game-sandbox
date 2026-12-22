@@ -3,11 +3,11 @@ import { describe, expect, it } from 'vitest';
 import type { AgentEvent } from './agents/agent-types';
 import { claimNearestCivilian } from './characters/civilians';
 import { buildWorld } from './collision';
-import type { IncomingHit, ParryResult } from './combat';
+import { type IncomingHit, type ParryResult, tickHitStop } from './combat';
 import { AGENT, CITY, COMBAT, DEATH } from './config';
 import type { CombatInput } from './input';
 import type { GameEvent } from './player';
-import { frozenProjectileCount } from './projectiles';
+import { frozenProjectileCount, spawnProjectile } from './projectiles';
 import {
   createSimulation,
   dyingProgress,
@@ -18,6 +18,7 @@ import {
   stepSimulation,
   toggleGunsEnabled,
 } from './simulation';
+import { stuntProgress } from './stunts';
 import { toggle } from './timescale';
 
 const DT = 1 / 60;
@@ -325,5 +326,154 @@ describe('simulation', () => {
 
     expect(toggleGunsEnabled(sim)).toBe(true);
     expect(sim.gunsEnabled).toBe(true);
+  });
+});
+
+describe('stunts and lunge in the simulation', () => {
+  function advance(sim: Simulation, sinks: SimulationSinks, stepInput = input()): void {
+    if (sim.combat.hitStopTimer > 0) {
+      tickHitStop(sim.combat, DT);
+    } else {
+      stepSimulation(sim, DT, stepInput, sinks);
+    }
+  }
+
+  function advanceUntil(
+    sim: Simulation,
+    sinks: SimulationSinks,
+    done: () => boolean,
+    stepInput = input(),
+  ): void {
+    for (let n = 0; n < 600 && !done(); n += 1) advance(sim, sinks, stepInput);
+    expect(done()).toBe(true);
+  }
+
+  function pressing(
+    intent: Partial<StepInput['intent']>,
+    combat: Partial<CombatInput> = {},
+  ): StepInput {
+    const base = input(combat);
+    return { combat: base.combat, intent: { ...base.intent, ...intent } };
+  }
+
+  function placeDummy(sim: Simulation, index: number, z: number): void {
+    const a = sim.agents.agents[index];
+    if (!a) throw new Error('no agent');
+    a.pos.set(0, 0, z);
+    a.state = 'staggered';
+    a.stateTimer = 99;
+    a.dodgeCooldown = 99;
+  }
+
+  function counting(): { sinks: Recorder; hits: string[] } {
+    const sinks = recorder();
+    const hits: string[] = [];
+    sinks.onPlayerHitLanded = (hit) => hits.push(hit.targetId);
+    return { sinks, hits };
+  }
+
+  const roll = { move: { x: 1, z: 0 }, stunt: true };
+
+  it('holds a punch pressed mid-roll until the roll ends', () => {
+    const sim = flatSim(0);
+    const sinks = recorder();
+    advance(sim, sinks, pressing(roll));
+    advance(sim, sinks, input({ punch: true }));
+    while (sim.player.stunt.kind !== null) {
+      expect(sim.combat.phase).toBe('none');
+      advance(sim, sinks);
+    }
+    advance(sim, sinks);
+    expect(sim.combat.phase).toBe('windup');
+  });
+
+  it('starts no stunt during a windup', () => {
+    const sim = flatSim(0);
+    const sinks = recorder();
+    advance(sim, sinks, input({ punch: true }));
+    advance(sim, sinks, pressing({ stunt: true }));
+    expect(sim.player.stunt.kind).toBeNull();
+  });
+
+  it('discards an armed landing roll during a windup', () => {
+    const sim = flatSim(0);
+    const sinks = recorder();
+    advance(sim, sinks, pressing({ jump: true }));
+    advanceUntil(sim, sinks, () => sim.player.vel.y <= -8);
+    advance(sim, sinks, pressing({ stunt: true }));
+    expect(sim.player.stunt.landingArmed).toBe(true);
+    advanceUntil(sim, sinks, () => sim.player.pos.y < 0.9);
+    expect(sim.player.mode).toBe('air');
+    advance(sim, sinks, input({ punch: true }));
+    advanceUntil(sim, sinks, () => sim.player.mode === 'ground');
+    expect(sim.player.stunt.kind).toBeNull();
+  });
+
+  it.each([
+    [1.5, 2],
+    [3, 0],
+  ])('sweeps every Agent in range once (%f m)', (distance, expected) => {
+    const sim = flatSim(2);
+    const { sinks, hits } = counting();
+    placeDummy(sim, 0, -distance);
+    placeDummy(sim, 1, distance);
+    advance(sim, sinks, pressing({ stunt: true }));
+    expect(sim.player.stunt.kind).toBe('sweep');
+    advanceUntil(sim, sinks, () => sim.player.stunt.kind === null);
+    expect(hits).toHaveLength(expected);
+    expect(new Set(hits).size).toBe(expected);
+  });
+
+  it('passes a chest-high bullet over a slide and not over a standing hero', () => {
+    const shoot = (sim: Simulation, sinks: Recorder) => {
+      const from = new Vector3(0, 1.3, sim.player.pos.z - 3);
+      spawnProjectile(sim.projectiles, from, new Vector3(0, 0, 1));
+      stepFor(sim, sinks, 0.15);
+      return sinks.resolved.length;
+    };
+    expect(shoot(flatSim(0), recorder())).toBe(1);
+
+    const sim = flatSim(0);
+    const sinks = recorder();
+    const sprint = { move: { x: 0, z: 1 }, sprint: true };
+    advance(sim, sinks, pressing({ ...sprint, stunt: true }));
+    advanceUntil(sim, sinks, () => stuntProgress(sim.player.stunt) >= 0.3);
+    expect(shoot(sim, sinks)).toBe(0);
+  });
+
+  it('reset clears the stunt and the held strike', () => {
+    const sim = flatSim(0);
+    const sinks = recorder();
+    advance(sim, sinks, pressing(roll));
+    advance(sim, sinks, input({ punch: true }));
+    resetSimulation(sim);
+    expect(sim.player.stunt.kind).toBeNull();
+    expect(sim.combat.bufferedAttack).toBeNull();
+  });
+
+  it('lunges into a jab without changing the hit', () => {
+    const sim = flatSim();
+    const { sinks, hits } = counting();
+    placeDummy(sim, 0, -1.9);
+    advance(sim, sinks, input({ punch: true }));
+    advanceUntil(sim, sinks, () => sim.combat.phase === 'recovery');
+    expect(hits).toHaveLength(1);
+    expect(Math.abs(-sim.player.pos.z - 0.35)).toBeLessThan(0.02);
+  });
+
+  it('stops the lunge on a jump and on reset', () => {
+    const sim = flatSim(0);
+    const sinks = recorder();
+    advance(sim, sinks, input({ punch: true }));
+    advanceUntil(sim, sinks, () => sim.combat.phase === 'active');
+    expect(sim.lunge.remaining).toBeGreaterThan(0);
+    const z = sim.player.pos.z;
+    advance(sim, sinks, pressing({ jump: true }));
+    expect(sim.lunge.remaining).toBe(0);
+    expect(sim.player.pos.z).toBe(z);
+
+    sim.lunge.remaining = 1;
+    resetSimulation(sim);
+    expect(sim.lunge.remaining).toBe(0);
   });
 });

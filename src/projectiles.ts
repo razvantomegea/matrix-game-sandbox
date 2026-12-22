@@ -31,6 +31,7 @@ export interface ProjectileUpdateOptions {
   world: World;
   playerPos: Vector3;
   playerForward: Vector3;
+  playerHeight?: number;
   freezeActive: boolean;
   onPlayerHit?: (hit: IncomingHit, hitPos: Vector3) => void;
   onWorldImpact?: (pos: Vector3, dir: Vector3) => void;
@@ -131,6 +132,7 @@ function segmentPlayerHitT(
   to: Vector3,
   playerPos: Vector3,
   radius: number,
+  height: number,
 ): number | null {
   const dx = to.x - from.x;
   const dz = to.z - from.z;
@@ -143,11 +145,7 @@ function segmentPlayerHitT(
   const cz = from.z + dz * t;
   const distSq = (cx - playerPos.x) ** 2 + (cz - playerPos.z) ** 2;
 
-  if (
-    distSq <= radius * radius &&
-    cy >= playerPos.y &&
-    cy <= playerPos.y + PLAYER.eyeHeight + 0.15
-  ) {
+  if (distSq <= radius * radius && cy >= playerPos.y && cy <= playerPos.y + height) {
     return t;
   }
   return null;
@@ -262,6 +260,7 @@ export function updateProjectiles(
       slot.pos,
       playerPos,
       PROJECTILE.hitRadius,
+      opts.playerHeight ?? PLAYER.bodyHeight,
     );
 
     if (playerT !== null && (worldT === null || playerT <= worldT)) {

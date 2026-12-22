@@ -1,4 +1,11 @@
-import { MathUtils, type Object3D, PerspectiveCamera, Scene, Vector3 } from 'three';
+import {
+  Color,
+  MathUtils,
+  type Object3D,
+  PerspectiveCamera,
+  Scene,
+  Vector3,
+} from 'three';
 import { createAgentRenderer } from './agents/agent-render';
 import {
   activeAgentCount,
@@ -23,7 +30,7 @@ import {
 } from './code-vision';
 import { buildWorld } from './collision';
 import { tickHitStop } from './combat';
-import { CAMERA, CITY, DEATH, FLIGHT, LOOP, PLAYER, TIME } from './config';
+import { CAMERA, CITY, DEATH, FLIGHT, LOOP, PLAYER, STUNT, TIME } from './config';
 import { createFeedbackSinks } from './feedback';
 import { createFrameStats } from './frame-stats';
 import { createFxSystem } from './fx';
@@ -43,10 +50,12 @@ import {
   stepSimulation,
   toggleGunsEnabled,
 } from './simulation';
+import { stuntEyeDrop } from './stunts';
 import { tick, toggle } from './timescale';
 
 const SUPERSONIC_VISUAL_SPEED = 80;
 const COLLISION_CELL = 40;
+const NEO_FIRST_PERSON_COLOR = new Color(0x0b0f0d);
 const LOCK_REFUSED_MESSAGE = 'Pointer Lock was refused. Click JACK IN to try again.';
 
 function hasWebGL2(): boolean {
@@ -91,7 +100,25 @@ function main(): void {
     atmosphere.getEnvironmentTexture(),
     atmosphere.getEnvironmentIntensity(),
   );
-  scene.add(neoView.carrier);
+  const kadeView = createNeoView(
+    materialLib.kade,
+    atmosphere.getEnvironmentTexture(),
+    atmosphere.getEnvironmentIntensity(),
+    { hasCoatTails: false, hasSunglasses: false, outfit: 'courier', strikeTrail: true },
+  );
+  scene.add(neoView.carrier, kadeView.carrier);
+  let heroView = kadeView;
+  neoView.carrier.visible = false;
+
+  function applyFirstPersonColors(): void {
+    if (heroView === kadeView) {
+      rig.setOutfitColors(materialLib.kade.coat.color, materialLib.kade.trouser.color);
+    } else {
+      rig.setOutfitColors(NEO_FIRST_PERSON_COLOR, NEO_FIRST_PERSON_COLOR);
+    }
+  }
+  applyFirstPersonColors();
+
   const civilianCrowd = createCivilianCrowdRenderer(sim.civilians, materialLib);
   scene.add(civilianCrowd.group);
   const agentRenderer = createAgentRenderer(sim.agents, materialLib);
@@ -99,8 +126,8 @@ function main(): void {
 
   const cameraRig = createCameraRigState();
   const getExcluded = (): Object3D[] =>
-    neoView.actor.renderMode === 'shadow-only'
-      ? [atmosphere.sky, neoView.actor.root]
+    heroView.actor.renderMode === 'shadow-only'
+      ? [atmosphere.sky, heroView.actor.root]
       : [atmosphere.sky];
   const postProcessor = createPostProcessor({
     renderer,
@@ -109,7 +136,7 @@ function main(): void {
     rig,
     getExcludedFromGtao: getExcluded,
     getExcludedFromCodeVision: getExcluded,
-    isNeoVisible: () => neoView.actor.renderMode === 'visible',
+    isNeoVisible: () => heroView.actor.renderMode === 'visible',
   });
 
   function syncEnvironment(): void {
@@ -152,6 +179,7 @@ function main(): void {
   let elapsed = 0;
   let realClock = 0;
   let hitFlashSec = 0;
+  let eyeDrop = 0;
 
   const input = createInput({
     getMode: () => state.mode,
@@ -163,6 +191,15 @@ function main(): void {
     },
     onToggleCodeVision: () => {
       if (sim.life === 'alive') toggleCodeVisionState(codeVision);
+    },
+    onToggleHero: () => {
+      const previousView = heroView;
+      previousView.carrier.visible = false;
+      heroView = previousView === kadeView ? neoView : kadeView;
+      heroView.reset();
+      heroView.actor.setRenderMode(previousView.actor.renderMode);
+      heroView.carrier.visible = true;
+      applyFirstPersonColors();
     },
     onToggleGuns: () => {
       if (sim.life === 'alive') toggleGunsEnabled(sim);
@@ -226,12 +263,13 @@ function main(): void {
   reEnter.addEventListener('click', () => {
     resetSimulation(sim);
     agentRenderer.reset();
-    neoView.reset();
+    heroView.reset();
     flankArcs.reset();
     codeVision.active = false;
     sound?.setCodeVision(false, paused);
     sound?.setBulletTime(false);
     hitFlashSec = 0;
+    eyeDrop = 0;
     hud.showDeathScreen(false);
     requestLock(() => {
       hud.showStartScreen(true);
@@ -303,16 +341,25 @@ function main(): void {
     const speed = state.vel.length();
     const bob = state.mode === 'flying' ? flightBobOffset(elapsed, speed) : 0;
     const dying = dyingProgress(sim);
-    eyePos.set(
-      interpolatedPos.x,
-      interpolatedPos.y + PLAYER.eyeHeight + bob - DEATH.eyeDrop * dying,
-      interpolatedPos.z,
-    );
-
     const frozen = paused || hitStopped || sim.life === 'dead';
     const lifeScale = sim.life === 'alive' ? 1 : DEATH.timeScale;
     const worldDt = frozen ? 0 : dt * timeScale.world * lifeScale;
     const rigDt = frozen ? 0 : dt * timeScale.player * lifeScale;
+    eyeDrop = MathUtils.damp(
+      eyeDrop,
+      stuntEyeDrop(state.stunt),
+      STUNT.eyeDropEase,
+      rigDt,
+    );
+    eyePos.set(
+      interpolatedPos.x,
+      interpolatedPos.y +
+        PLAYER.eyeHeight +
+        bob -
+        DEATH.eyeDrop * dying -
+        eyeDrop * (1 - dying) * MathUtils.lerp(1, 0.35, cameraRig.blend),
+      interpolatedPos.z,
+    );
     atmosphere.update(state.pos, worldDt, frozen ? 0 : dt);
     syncEnvironment();
 
@@ -346,7 +393,7 @@ function main(): void {
     const viewYaw = MathUtils.lerp(previous.yaw, state.yaw, alpha);
     const viewRoll = MathUtils.lerp(previous.roll, state.roll, alpha);
 
-    neoView.update(rigDt, interpolatedPos, dying, {
+    heroView.update(rigDt, interpolatedPos, dying, {
       yaw: viewYaw,
       pitch: viewPitch,
       roll: viewRoll,
@@ -359,6 +406,7 @@ function main(): void {
       combat,
       bulletTimeActive: timeScale.active,
       stoppingBullets: sim.stoppingBullets,
+      stunt: state.stunt,
       vel: state.vel,
       realDt: dt,
     });
@@ -388,8 +436,8 @@ function main(): void {
       camera.fov = camFrame.fov;
       camera.updateProjectionMatrix();
     }
-    if (neoView.actor.renderMode !== camFrame.neoRenderMode) {
-      neoView.actor.setRenderMode(camFrame.neoRenderMode);
+    if (heroView.actor.renderMode !== camFrame.neoRenderMode) {
+      heroView.actor.setRenderMode(camFrame.neoRenderMode);
     }
     postProcessor.setOverlayEnabled(camFrame.showFirstPersonRig);
 

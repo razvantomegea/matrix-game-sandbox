@@ -1,6 +1,16 @@
 import { MathUtils, Vector3 } from 'three';
 import { groundHeightAt, nearestWall, resolveCollisions, type World } from './collision';
-import { CAMERA, FLIGHT, PLAYER } from './config';
+import { CAMERA, FLIGHT, PLAYER, STUNT } from './config';
+import {
+  copyStuntState,
+  createStuntState,
+  endStunt,
+  isGroundStunt,
+  type StuntState,
+  startStunt,
+  stuntProgress,
+  stuntSpeed,
+} from './stunts';
 
 export type Mode = 'ground' | 'air' | 'wallrun' | 'flying';
 
@@ -15,6 +25,7 @@ export interface PlayerState {
   wallTime: number;
   boomArmed: boolean;
   fov: number;
+  stunt: StuntState;
 }
 
 export interface Intent {
@@ -26,6 +37,7 @@ export interface Intent {
   doubleTap: boolean;
   ascend: boolean;
   descend: boolean;
+  stunt?: boolean;
 }
 
 export type GameEvent =
@@ -54,6 +66,7 @@ export function createPlayerState(spawnPos = new Vector3(0, 0, 0)): PlayerState 
     wallTime: 0,
     boomArmed: true,
     fov: CAMERA.fov,
+    stunt: createStuntState(),
   };
 }
 
@@ -68,6 +81,7 @@ export function copyPlayerState(dst: PlayerState, src: PlayerState): void {
   dst.wallTime = src.wallTime;
   dst.boomArmed = src.boomArmed;
   dst.fov = src.fov;
+  copyStuntState(dst.stunt, src.stunt);
 }
 
 export function flightBobOffset(timeSec: number, speed: number): number {
@@ -102,6 +116,30 @@ function computePlanarMove(
   };
 }
 
+function rearmBoom(s: PlayerState): void {
+  if (s.vel.length() < FLIGHT.boomSpeed * FLIGHT.boomRearmRatio) {
+    s.boomArmed = true;
+  }
+}
+
+function clearAirStuntFlags(stunt: StuntState): void {
+  stunt.twistUsed = false;
+  stunt.landingArmed = false;
+}
+
+function startLandingRoll(s: PlayerState): void {
+  const speed = Math.hypot(s.vel.x, s.vel.z);
+  const moving = speed >= 0.5;
+  startStunt(
+    s.stunt,
+    'landingRoll',
+    moving ? s.vel.x / speed : -Math.sin(s.yaw),
+    moving ? s.vel.z / speed : -Math.cos(s.yaw),
+    1,
+    speed,
+  );
+}
+
 function completeLanding(
   s: PlayerState,
   ground: number,
@@ -118,6 +156,14 @@ function completeLanding(
     pos: s.pos.clone(),
     strength: Math.min(1, Math.max(0, downSpeed) / PLAYER.jumpVel),
   });
+
+  const { kind, queued, landingArmed, blocked } = s.stunt;
+  const roll = landingArmed || (kind !== null && !isGroundStunt(kind) && queued);
+  endStunt(s.stunt);
+  clearAirStuntFlags(s.stunt);
+  if (roll && !blocked) {
+    startLandingRoll(s);
+  }
 }
 
 function landIfGrounded(
@@ -262,6 +308,7 @@ function tryEnterWallRun(
   }
 
   s.mode = 'wallrun';
+  clearAirStuntFlags(s.stunt);
   s.wallSide = toWallDotRight > 0 ? 1 : -1;
   return true;
 }
@@ -440,6 +487,159 @@ function updateAir(
   );
 }
 
+interface StuntStep {
+  intent: Intent;
+  move: { x: number; z: number };
+  planar: PlanarMove;
+  world: World;
+  dt: number;
+  prevFootY: number;
+  emit: (e: GameEvent) => void;
+}
+
+function startWallFlip(s: PlayerState, step: StuntStep): void {
+  const wall = nearestWall(step.world, s.pos, PLAYER.wallRunReach);
+  const dirX = wall ? wall.normal.x : -step.planar.rightX * s.wallSide;
+  const dirZ = wall ? wall.normal.z : -step.planar.rightZ * s.wallSide;
+  startStunt(s.stunt, 'wallFlip', dirX, dirZ, s.wallSide < 0 ? -1 : 1, 0);
+  s.vel.set(dirX * STUNT.wallFlipOut, STUNT.wallFlipUp, dirZ * STUNT.wallFlipOut);
+  s.mode = 'air';
+  s.wallSide = 0;
+  s.wallTime = 0;
+}
+
+function startAirStunt(s: PlayerState, step: StuntStep, fromQueue: boolean): boolean {
+  const { stunt, pos, vel } = s;
+  const ground = groundHeightAt(step.world, pos.x, pos.z, pos.y, step.prevFootY);
+  if (vel.y <= -STUNT.landingArmFallSpeed && pos.y - ground <= STUNT.landingArmHeight) {
+    stunt.landingArmed = true;
+    return false;
+  }
+  if (!stunt.twistUsed) {
+    const side = step.move.x < 0 ? -1 : 1;
+    startStunt(stunt, 'aerialTwist', -Math.sin(s.yaw), -Math.cos(s.yaw), side, 0);
+    stunt.twistUsed = true;
+    return true;
+  }
+  if (fromQueue) {
+    stunt.landingArmed = true;
+  }
+  return false;
+}
+
+function startGroundStunt(s: PlayerState, step: StuntStep): void {
+  const { move, planar, intent } = step;
+  if (intent.sprint && move.z > 0) {
+    const speed = Math.hypot(planar.wishVelX, planar.wishVelZ);
+    startStunt(
+      s.stunt,
+      'slide',
+      planar.wishVelX / speed,
+      planar.wishVelZ / speed,
+      1,
+      speed,
+    );
+  } else if (move.x !== 0) {
+    const side = move.x > 0 ? 1 : -1;
+    startStunt(s.stunt, 'sideRoll', planar.rightX * side, planar.rightZ * side, side, 0);
+  } else {
+    startStunt(s.stunt, 'sweep', -Math.sin(s.yaw), -Math.cos(s.yaw), 1, 0);
+  }
+}
+
+function tryStartStunt(s: PlayerState, step: StuntStep, fromQueue: boolean): boolean {
+  if (s.stunt.blocked) return false;
+  switch (s.mode) {
+    case 'flying':
+      return false;
+    case 'wallrun':
+      startWallFlip(s, step);
+      return true;
+    case 'air':
+      return startAirStunt(s, step, fromQueue);
+    case 'ground':
+      startGroundStunt(s, step);
+      return true;
+  }
+}
+
+function finishStunt(s: PlayerState, step: StuntStep): void {
+  if (endStunt(s.stunt)) {
+    tryStartStunt(s, step, true);
+  }
+}
+
+function stepGroundStunt(s: PlayerState, step: StuntStep): void {
+  const { world, dt, prevFootY } = step;
+  const { stunt } = s;
+  stunt.time += dt;
+  const speed = stuntSpeed(stunt);
+  s.vel.set(stunt.dirX * speed, 0, stunt.dirZ * speed);
+  s.pos.x += s.vel.x * dt;
+  s.pos.z += s.vel.z * dt;
+  const ground = groundHeightAt(world, s.pos.x, s.pos.z, s.pos.y, prevFootY);
+  s.roll = MathUtils.damp(s.roll, 0, PLAYER.rollEase, dt);
+
+  if (s.pos.y > ground + 0.05) {
+    s.mode = 'air';
+    resolveCollisions(world, s.pos, PLAYER.radius);
+    finishStunt(s, step);
+    return;
+  }
+
+  s.pos.y = ground;
+  resolveCollisions(world, s.pos, PLAYER.radius);
+  if (stuntProgress(stunt) >= 1) {
+    finishStunt(s, step);
+  }
+}
+
+function stepAirStunt(s: PlayerState, step: StuntStep): void {
+  const { planar, world, dt, prevFootY, emit } = step;
+  s.stunt.time += dt;
+  integrateAir(
+    s,
+    world,
+    dt,
+    prevFootY,
+    planar.wishVelX,
+    planar.wishVelZ,
+    s.stunt.kind === 'aerialTwist' && planar.hasInput,
+    emit,
+  );
+  if (s.mode === 'ground') return;
+  if (stuntProgress(s.stunt) >= 1) {
+    finishStunt(s, step);
+  }
+}
+
+function stepStunt(s: PlayerState, step: StuntStep): void {
+  if (isGroundStunt(s.stunt.kind)) {
+    stepGroundStunt(s, step);
+  } else {
+    stepAirStunt(s, step);
+  }
+}
+
+function tryMoveByStunt(s: PlayerState, step: StuntStep, jump: boolean): boolean {
+  const { stunt } = s;
+  const press = step.intent.stunt === true;
+  if (stunt.kind === null) {
+    if (!press || !tryStartStunt(s, step, false)) return false;
+  } else {
+    const progress = stuntProgress(stunt);
+    if (press && progress >= STUNT.chainFrom) {
+      stunt.queued = true;
+    }
+    if (isGroundStunt(stunt.kind) && jump && progress >= STUNT.jumpCancelFrom) {
+      endStunt(stunt);
+      return false;
+    }
+  }
+  stepStunt(s, step);
+  return true;
+}
+
 export function updatePlayer(
   s: PlayerState,
   i: Intent,
@@ -463,6 +663,8 @@ export function updatePlayer(
       jump = false;
     } else {
       s.mode = 'flying';
+      endStunt(s.stunt);
+      clearAirStuntFlags(s.stunt);
       s.wallSide = 0;
       s.wallTime = 0;
       s.vel.y = Math.max(s.vel.y, PLAYER.jumpVel);
@@ -477,6 +679,11 @@ export function updatePlayer(
 
   s.fov = MathUtils.damp(s.fov, CAMERA.fov, CAMERA.fovEase, dt);
   const planar = computePlanarMove(s.yaw, move, i.sprint);
+  const step = { intent: i, move, planar, world: w, dt, prevFootY, emit };
+  if (tryMoveByStunt(s, step, jump)) {
+    rearmBoom(s);
+    return;
+  }
 
   switch (s.mode) {
     case 'ground':
@@ -490,7 +697,5 @@ export function updatePlayer(
       break;
   }
 
-  if (s.vel.length() < FLIGHT.boomSpeed * FLIGHT.boomRearmRatio) {
-    s.boomArmed = true;
-  }
+  rearmBoom(s);
 }

@@ -1,5 +1,5 @@
 import { MathUtils, Vector3 } from 'three';
-import { COMBAT, PLAYER } from './config';
+import { COMBAT, PLAYER, STUNT } from './config';
 import type { CombatInput } from './input';
 
 export type CombatAction = 'idle' | 'punch' | 'kick' | 'guard';
@@ -45,6 +45,7 @@ export interface CombatStepContext {
   targets?: MeleeTarget[];
   onSwing?: (kind: 'punch' | 'kick', comboStep: number) => void;
   onHit?: (hit: HitEvent) => void;
+  strikesSuspended?: boolean;
 }
 
 export interface CombatState {
@@ -203,6 +204,37 @@ export function sweepMeleeHit(opts: SweepOptions): HitEvent | null {
     ),
     counter: opts.counter,
   };
+}
+
+export function sweepRadialHits(o: {
+  playerPos: Vector3;
+  yaw: number;
+  targets: readonly MeleeTarget[];
+}): HitEvent[] {
+  const hits: HitEvent[] = [];
+  for (const target of o.targets) {
+    const dx = target.pos.x - o.playerPos.x;
+    const dz = target.pos.z - o.playerPos.z;
+    const dist = Math.hypot(dx, dz);
+    if (
+      dist - target.radius > STUNT.sweepRadius ||
+      Math.abs(target.pos.y - o.playerPos.y) > STUNT.sweepFootReach
+    ) {
+      continue;
+    }
+    const outX = dist > 1e-5 ? dx / dist : -Math.sin(o.yaw);
+    const outZ = dist > 1e-5 ? dz / dist : -Math.cos(o.yaw);
+    hits.push({
+      targetId: target.id,
+      attack: 'kick',
+      comboStep: 0,
+      damage: COMBAT.kickDamage,
+      knockback: new Vector3(outX, 0, outZ).multiplyScalar(COMBAT.punchKnockback),
+      hitPos: target.pos.clone().setY(target.pos.y + STUNT.sweepHitLift),
+      counter: false,
+    });
+  }
+  return hits;
 }
 
 function phaseDurationFor(
@@ -367,13 +399,17 @@ export function updateCombat(
   dt: number,
   context?: CombatStepContext,
 ): void {
-  if (s.bufferTimer > 0) {
+  const suspended = context?.strikesSuspended ?? false;
+  if (s.bufferTimer > 0 && !suspended) {
     s.bufferTimer = Math.max(0, s.bufferTimer - dt);
     if (s.bufferTimer === 0) {
       s.bufferedAttack = null;
     }
   }
   bufferCombatInput(s, input);
+  if (suspended && s.bufferedAttack) {
+    s.bufferTimer = COMBAT.bufferWindowSec;
+  }
 
   if (s.guardCooldownTimer > 0 && !input.guard) {
     s.guardCooldownTimer = Math.max(0, s.guardCooldownTimer - dt);
@@ -405,7 +441,13 @@ export function updateCombat(
   const freshGuardPress = input.guard && !s.guardLatch;
   s.guardLatch = input.guard;
 
-  if (freshGuardPress && !s.bufferedAttack) {
+  if (suspended && s.action === 'guard') {
+    s.guarding = false;
+    s.parryTimer = 0;
+    s.action = 'idle';
+  }
+
+  if (!suspended && freshGuardPress && !s.bufferedAttack) {
     enterGuard(s, true);
     s.parryTimer = Math.max(0, s.parryTimer - dt);
     return;
@@ -426,7 +468,7 @@ export function updateCombat(
     }
   }
 
-  if (s.action === 'idle') {
+  if (!suspended && s.action === 'idle') {
     if (s.bufferedAttack) {
       startAttack(s, s.bufferedAttack, context);
       return;
@@ -471,9 +513,9 @@ export function updateCombat(
         s.phase = 'none';
         s.phaseTime = 0;
         s.phaseDuration = 0;
-        if (s.bufferedAttack) {
+        if (!suspended && s.bufferedAttack) {
           startAttack(s, s.bufferedAttack, context);
-        } else if (input.guard) {
+        } else if (!suspended && input.guard) {
           enterGuard(s, false);
         }
         break;

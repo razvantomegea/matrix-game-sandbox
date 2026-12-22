@@ -160,6 +160,41 @@ function hairSculpt(): BufferGeometry[] {
   ];
 }
 
+function chestShell(
+  profile: readonly [number, number][],
+  fromTurn: number,
+  toTurn: number,
+  swell = 0,
+): BufferGeometry {
+  return new LatheGeometry(
+    profile.map(([radius, y]) => new Vector2(radius + swell, y)),
+    12,
+    fromTurn * Math.PI,
+    (toTurn - fromTurn) * Math.PI,
+  );
+}
+
+const COURIER_FLAP: readonly [number, number][] = [
+  [0.1353, -0.02],
+  [0.147, 0.024],
+  [0.1706, 0.079],
+  [0.1943, 0.145],
+  [0.1845, 0.2],
+];
+
+const COURIER_HEM: readonly [number, number][] = [
+  [0.178, -0.16],
+  [0.16, -0.02],
+];
+
+function courierHair(): BufferGeometry[] {
+  return [
+    ellipsoid(0.084, 0.05, 0.095, 0, 0.165, 0.005),
+    ellipsoid(0.05, 0.035, 0.07, 0.035, 0.19, -0.02),
+    ellipsoid(0.03, 0.028, 0.045, 0.06, 0.165, -0.06),
+  ];
+}
+
 function coatUpperParts(hasCoatTails: boolean): {
   collar: BufferGeometry[];
   chestCoat: BufferGeometry[];
@@ -198,8 +233,10 @@ export function buildProceduralHumanoidMesh(options: {
   height: number;
   hasCoatTails: boolean;
   hasSunglasses: boolean;
+  outfit?: 'standard' | 'courier';
 }): ProceduralHumanoidJoints {
   const { materials: m, hasCoatTails, hasSunglasses } = options;
+  const courier = options.outfit === 'courier';
   const root = new Group();
   root.scale.setScalar(options.height / BASE_HEIGHT);
   const coat = coatUpperParts(hasCoatTails);
@@ -223,8 +260,16 @@ export function buildProceduralHumanoidMesh(options: {
 
   const chest = joint(spine, 0, 0.16, 0);
   addMerged(chest, m.coat, [...coat.chestCoat, ...coat.buttons]);
-  addMerged(chest, m.shirt, [box(0.07, 0.2, 0.012, 0, 0.08, -0.117)]);
-  addMerged(chest, m.accent, [box(0.03, 0.2, 0.008, 0, 0.04, -0.123)]);
+  if (courier) {
+    addMerged(chest, m.coat, [
+      chestShell(COURIER_FLAP, 0.55, 1.12),
+      chestShell(COURIER_HEM, 0.35, 1),
+    ]);
+    addMerged(chest, m.accent, [chestShell(COURIER_FLAP, 1.1, 1.14, 0.004)]);
+  } else {
+    addMerged(chest, m.shirt, [box(0.07, 0.2, 0.012, 0, 0.08, -0.117)]);
+    addMerged(chest, m.accent, [box(0.03, 0.2, 0.008, 0, 0.04, -0.123)]);
+  }
 
   const neck = joint(chest, 0, 0.2, 0);
   addMerged(neck, m.skin, [
@@ -232,6 +277,11 @@ export function buildProceduralHumanoidMesh(options: {
   ]);
   if (hasCoatTails) {
     addMerged(neck, m.coat, coat.collar);
+  } else if (courier) {
+    addMerged(neck, m.coat, [
+      new CylinderGeometry(0.066, 0.07, 0.05, 12).translate(0, 0.02, 0),
+      box(0.07, 0.06, 0.018, 0.045, 0.045, -0.045, -0.2),
+    ]);
   } else {
     addMerged(neck, m.shirt, [
       new CylinderGeometry(0.058, 0.062, 0.03, 12).translate(0, 0.005, 0),
@@ -240,7 +290,7 @@ export function buildProceduralHumanoidMesh(options: {
 
   const head = joint(neck, 0, 0.09, 0);
   addMerged(head, m.skin, headSculpt());
-  addMerged(head, m.hair, hairSculpt());
+  addMerged(head, m.hair, courier ? courierHair() : hairSculpt());
   if (hasSunglasses) {
     addMerged(head, m.glasses, [
       box(0.042, 0.03, 0.012, -0.03, 0.1, -0.104),
@@ -261,9 +311,15 @@ export function buildProceduralHumanoidMesh(options: {
     addMerged(upper, m.coat, coat.sleeves(side));
     const fore = joint(upper, 0, -0.29, 0);
     addMerged(fore, m.coat, [capsule(0.04, 0.17, 0, -0.13, 0)]);
-    addMerged(fore, m.shirt, [
-      new CylinderGeometry(0.043, 0.043, 0.02, 8).translate(0, -0.25, 0),
-    ]);
+    addMerged(
+      fore,
+      m.shirt,
+      courier
+        ? [-0.1, -0.145, -0.19, -0.235].map((y) =>
+            new CylinderGeometry(0.046, 0.046, 0.022, 8).translate(0, y, 0),
+          )
+        : [new CylinderGeometry(0.043, 0.043, 0.02, 8).translate(0, -0.25, 0)],
+    );
     const hand = createHandMeshes(side, m.skin);
     fore.add(hand.open, hand.fist);
     return { arm: upper, foreArm: fore, hand };
@@ -274,6 +330,11 @@ export function buildProceduralHumanoidMesh(options: {
   const leg = (side: -1 | 1): { upLeg: Group; leg: Group } => {
     const upper = joint(hips, side * 0.095, -0.04, 0);
     addMerged(upper, m.trouser, [trouserLathe(side), capsule(0.072, 0.22, 0, -0.2, 0)]);
+    if (courier && side === 1) {
+      addMerged(upper, m.leather, [
+        new CylinderGeometry(0.092, 0.09, 0.03, 10).translate(0.02, -0.2, 0),
+      ]);
+    }
     const lower = joint(upper, 0, -THIGH_BONE_LEN, 0);
     addMerged(lower, m.trouser, [
       lathe(

@@ -9,7 +9,9 @@
       "!**/pnpm-lock.yaml",
       "!**/docs",
       "!**/test-results",
-      "!**/playwright-report"
+      "!**/playwright-report",
+      "!**/.agents",
+      "!**/.claude/skills"
     ]
   },
   "formatter": {

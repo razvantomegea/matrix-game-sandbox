@@ -252,3 +252,42 @@ describe('createInput', () => {
     });
   });
 });
+
+describe('stunt input', () => {
+  it('queues one stunt per KeyC press, ignores repeat and clears on reset', () => {
+    const input = createInput({ getMode: () => 'ground' });
+    input.onKeyDown({ code: 'KeyC', repeat: false }, 0);
+    expect(input.consumeIntent()).toMatchObject({ stunt: true, descend: true });
+    expect(input.consumeIntent()).toMatchObject({ stunt: false, descend: true });
+
+    input.onKeyDown({ code: 'KeyC', repeat: true }, 30);
+    expect(input.consumeIntent().stunt).toBe(false);
+
+    input.onKeyUp({ code: 'KeyC' });
+    input.onKeyDown({ code: 'KeyC', repeat: false }, 60);
+    input.resetHeld();
+    expect(input.consumeIntent().stunt).toBe(false);
+  });
+});
+
+describe('hero toggle', () => {
+  it('fires KeyK once on non-repeat while locked, never on repeat or unlocked', () => {
+    let toggles = 0;
+    let locked = true;
+    const input = createInput({
+      getMode: () => 'ground',
+      isLocked: () => locked,
+      onToggleHero: () => {
+        toggles += 1;
+      },
+    });
+
+    input.onKeyDown({ code: 'KeyK', repeat: false }, 1);
+    input.onKeyDown({ code: 'KeyK', repeat: true }, 2);
+    expect(toggles).toBe(1);
+
+    locked = false;
+    input.onKeyDown({ code: 'KeyK', repeat: false }, 3);
+    expect(toggles).toBe(1);
+  });
+});

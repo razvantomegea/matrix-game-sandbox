@@ -381,3 +381,57 @@ describe('landed-hit snap-peak hit-stop and kick variants', () => {
     expect(state.kickVariant).toBe('push');
   });
 });
+
+describe('strike suspension', () => {
+  const DT = 1 / 120;
+  const suspended = { strikesSuspended: true };
+
+  function hold(
+    state: ReturnType<typeof createCombatState>,
+    seconds: number,
+    input: CombatInput = NO_INPUT,
+  ): void {
+    for (let n = 0; n < Math.round(seconds / DT); n += 1) {
+      updateCombat(state, input, DT, suspended);
+    }
+  }
+
+  it('holds a buffered punch until suspension ends', () => {
+    const state = createCombatState();
+    updateCombat(state, { ...NO_INPUT, punch: true }, DT, suspended);
+    hold(state, 0.5);
+    expect(state.phase).toBe('none');
+    updateCombat(state, NO_INPUT, DT);
+    expect(state.phase).toBe('windup');
+  });
+
+  it('lets a recovery finish and starts nothing', () => {
+    const state = createCombatState();
+    updateCombat(state, { ...NO_INPUT, punch: true }, DT);
+    stepCombat(state, COMBAT.strikeWindupSec + COMBAT.strikeActiveSec + 0.02);
+    expect(state.phase).toBe('recovery');
+    updateCombat(state, { ...NO_INPUT, kick: true }, DT, suspended);
+    hold(state, 0.4);
+    expect(state.action).toBe('idle');
+    expect(state.bufferedAttack).toBe('kick');
+  });
+
+  it('releases the guard and resumes it without a parry window', () => {
+    const state = createCombatState();
+    const guard = { ...NO_INPUT, guard: true };
+    updateCombat(state, guard, DT);
+    hold(state, 0.3, guard);
+    expect(state.guarding).toBe(false);
+    updateCombat(state, guard, DT);
+    expect(state.guarding).toBe(true);
+    expect(state.parryTimer).toBe(0);
+  });
+
+  it('keeps regenerating health', () => {
+    const state = createCombatState();
+    state.health = 0.5;
+    state.timeSinceDamage = COMBAT.regenDelaySec;
+    hold(state, 0.5);
+    expect(state.health).toBeGreaterThan(0.5);
+  });
+});
