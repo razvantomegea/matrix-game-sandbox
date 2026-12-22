@@ -30,7 +30,7 @@ Review is documentation-only (`AGENTS.md#Phase boundary`). Suggested patches are
 
 ## 2. Two axes, kept apart
 
-When the host supports subagents, run **Spec** and **Standards** as two parallel fresh-context subagents, each briefed with its sources, commit list, diff commands and check output first, and the acceptance bar last. Point them at `AGENTS.md` instead of paraphrasing its rules, and check their findings against the code before reporting them. Report them side by side under their own headings; **never merge or rerank** across axes. Without subagents, do Spec fully, then Standards.
+When the host supports subagents, run **Spec** and **Standards** as two parallel fresh-context subagents, each briefed with its sources, commit list, diff commands and check output first, and the acceptance bar last. Point them at `AGENTS.md` instead of paraphrasing its rules, and check their findings against the code before reporting them. Report them side by side under their own headings; **never merge or rerank** across axes. Without subagents, do Spec fully, then Standards. The context that wrote the change is not fresh: if it must review, label the verdict SELF-REVIEW and say the independent review is still open.
 
 ### Spec — behavioral correctness
 
