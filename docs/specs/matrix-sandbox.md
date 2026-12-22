@@ -86,7 +86,7 @@ Durable behavior doc. Decision records: [ADR 0001](../adr/0001-architecture.md),
 
 Tuning lives in `STUNT` in `src/config.ts`.
 
-- **R-36 Strike lunge:** grounded strikes step toward the nearest target in the facing cone (planar surface distance), stopping `COMBAT.lungeStopGapM` short, at most `COMBAT.lungeMaxM` for that strike; with no target, half that distance. Hit results do not change. It stops at walls, on leaving the ground and after the active phase.
+- **R-36 Strike lunge:** grounded strikes step toward the nearest target in the facing cone and within strike range (planar surface distance), stopping `COMBAT.lungeStopGapM` short, at most `COMBAT.lungeMaxM` for that strike; with no target, half that distance. Hit results do not change. It stops at walls, on leaving the ground and after the active phase.
 - **R-52 Stunt trigger:** non-repeat `KeyC` outside flight. First match wins:
   1. During a strike's windup or active phase, or in flight: nothing.
   2. Wall-run: `wallFlip`, away from the wall.
@@ -96,14 +96,14 @@ Tuning lives in `STUNT` in `src/config.ts`.
   6. Ground, sprinting forward: `slide`.
   7. Ground, strafing: `sideRoll`.
   8. Ground otherwise: `sweep`.
-- **R-53 Travel:** side roll 3.6 m on a sine speed curve; slide eases from sprint speed to 7 m/s (8.05 m); landing roll starts at least 6 m/s and eases to 7; sweep stays put; wall flip launches 6 m/s out and 11 m/s up with no steering; aerial twist keeps its velocity. Walls stop travel.
-- **R-54 Chaining:** a press in the last 35% is queued and R-52 picks what follows. Jump cancels a ground stunt from 60% and drops a queued press. An armed roll, or a press queued in an air stunt, starts `landingRoll` on touchdown unless a strike is in windup or active.
-- **R-55 Strikes during stunts:** presses are buffered without expiring and fire when the stunt ends. An active guard is released and resumes without a parry window.
+- **R-53 Travel:** side roll 3.6 m on a sine speed curve; slide eases from sprint speed to 7 m/s (8.05 m); landing roll starts at least 6 m/s and eases to 7; sweep stays put; wall flip launches 6 m/s out and 11 m/s up with no steering; aerial twist keeps normal gravity and steering. Walls stop travel.
+- **R-54 Chaining:** a press in the last 35% is queued and R-52 picks what follows. Jump cancels a ground stunt from 60% and drops a queued press. An armed roll, or a press queued in an air stunt, starts `landingRoll` on touchdown unless a strike is in windup or active. The roll travels along horizontal velocity, or facing below 0.5 m/s. Flight and wall-run entry restore the aerial twist and clear an armed roll.
+- **R-55 Strikes during stunts:** presses are buffered without expiring and fire when the stunt ends; the newest press wins. No new attack or guard starts, and a recovery already running finishes. An active guard is released and resumes without a parry window.
 - **R-56 Sweep hit:** once per sweep, at 35% progress, every Agent within 2.0 m planar surface distance and 1 m foot height takes kick damage.
 - **R-57 Low profile:** between 15% and 85%, the hit height is 0.8 m (slide), 0.9 m (rolls) or 1.0 m (sweep), against `PLAYER.bodyHeight` 1.85 m otherwise. It applies to bullets only.
 - **R-58 Motion:** flips turn about the hips; an interrupted stunt eases into the next; in ground stunts the lowest mesh vertex stays on the ground.
-- **R-59 Hero:** Vesper Kade is the default; `KeyK` switches to the existing character and back. Kade is 1.78 m with a short rust-red coat whose flap crosses the chest, teal piping, a longer right hem, a raised collar, forearm wraps, a right thigh strap and swept silver hair. No long coat, sunglasses, tie, logos or text.
-- **R-60 Stunt camera:** flips never roll or spin the camera. The first-person eye dips by up to 0.9 m in ground stunts, eased, also when a stunt is cut short.
+- **R-59 Hero:** Vesper Kade is the default; `KeyK` switches to the existing character and back. Kade is 1.78 m with a short rust-red coat whose flap crosses the chest, teal piping, a longer right hem, a raised collar, forearm wraps, a right thigh strap and swept silver hair. No long coat, sunglasses, tie, logos or text. First-person sleeves and trousers take the selected hero's colours.
+- **R-60 Stunt camera:** flips never roll or spin the camera. The first-person eye dips on a `sin(πp)` curve, peaking at 0.8 m (side and landing roll), 0.9 m (slide) or 0.5 m (sweep), eased, also when a stunt is cut short. The third-person camera dips by 35% of that.
 
 ## Input rules
 
