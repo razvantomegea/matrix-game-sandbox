@@ -59,6 +59,7 @@ Do not modify production code until evidence supports a root cause, unless the e
 - **Red-first regression test:** once the root cause is confirmed and before writing the fix, add a failing test at the correct seam (or extend the §1 loop test) and run it to verify it fails for the right reason. When the cause is shared logic, include at least one input from the class that was not the original trigger; when the class genuinely has one case, say why in one line. Then implement the fix so the test passes.
 - **No correct seam exists** for a regression test: report that as a finding; don't force a test past the interface.
 - Covering the class needs changes outside scope: report it; don't widen silently.
+- A fix that is itself L2–L3 (changes a contract, state ownership or data) needs a `plan-change` plan before the edit; the diagnosis is its evidence, not its replacement.
 
 ## 5. Stop gate
 

@@ -18,7 +18,7 @@ Ship the accepted change with the **least code** that stays correct, verifiable,
 
 ## 0. Operating contract
 
-- **The plan is the contract.** L1: the inline plan in chat. L2–L3: the accepted plan **read from disk**, with its acceptance recorded, plus the durable `docs/` doc it targets (absent: create it from the plan's Durable doc target section before review). L0: implement → check.
+- **The plan is the contract.** L1: the inline plan in chat. L2–L3: the accepted plan **read from disk**, with its acceptance recorded, plus the durable `docs/` doc it targets (absent: create it from the plan's Durable doc target section before review). L0: implement → check. An L2–L3 plan without the `plan-change` template's sections, or not READY, is a summary, not a contract → `plan-change`. So is L1 work that grows to L2.
 - **Docs, not comments** (`AGENTS.md`). Spec, rationale and plan notes go into the plan's durable doc target, never inline comments (SIMPLICITY rules 4, 12). Distill the plan into that doc before review; delete the plan file once review passes.
 - **Verify, don't guess** (`AGENTS.md`). Import only what the repo or its manifest provides; call third-party APIs as their installed version defines them. If the repo contradicts the plan, follow its stop conditions.
 - **Preserve scope.** Don't silently change product behavior, public contracts, state ownership, error policy, or rollout. Material gaps → `plan-change`.

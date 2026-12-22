@@ -71,7 +71,7 @@ Prefer repository inspection over assumptions: cite `path#symbol` for each entry
 
 ## Limitations
 
-- Do not expand into full `plan-change` unless asked or complexity requires it.
+- The map is not a plan. L2–L3 work, or a request for a plan, goes to `plan-change` next; stop here only when the human asked just for the map.
 
 ## Troubleshooting
 

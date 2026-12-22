@@ -34,8 +34,14 @@ export function createNeoView(
   materials: HumanoidMaterialSet,
   envMap: Texture | null,
   envIntensity: number,
+  appearance: {
+    hasCoatTails: boolean;
+    hasSunglasses: boolean;
+    outfit?: 'standard' | 'courier';
+    strikeTrail?: boolean;
+  } = { hasCoatTails: true, hasSunglasses: true },
 ): NeoView {
-  const options = { materials, hasCoatTails: true, hasSunglasses: true };
+  const options = { materials, ...appearance };
   const carrier = new Group();
   carrier.rotation.order = 'YXZ';
 
@@ -75,7 +81,12 @@ export function createNeoView(
       carrier.rotation.y = pose.yaw;
       carrier.rotation.x = 0 - (Math.PI / 2) * dying;
       // Carrier owns world yaw; actor still receives yaw for coat velocity/yawRate.
-      actor.update(dt, { ...pose, pos: ZERO, applyRootYaw: false });
+      actor.update(dt, {
+        ...pose,
+        pos: ZERO,
+        applyRootYaw: false,
+        stunt: dying > 0 ? undefined : pose.stunt,
+      });
     },
     reset() {
       actor.reset();

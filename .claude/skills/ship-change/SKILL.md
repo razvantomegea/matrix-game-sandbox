@@ -19,7 +19,7 @@ Sequence the workflow in `AGENTS.md#Workflow`; child skills own every detail. L0
 1. **Explore:** `explore-system` for the one user action the change touches.
 2. **Plan:** `plan-change` question rounds → `SHORT-PLAN.md` saved on disk.
 3. **Self-check:** the plan-change readiness gate; open questions go back to round 2.
-4. **Accept:** the human accepts the plan revision. No acceptance, no code.
+4. **Accept:** the human accepts the READY plan revision. No acceptance, no code.
 5. **Build:** `implement-change` in small tested slices at the agreed seams; distill the plan's lasting ideas into its durable doc target.
 6. **Check:** the repo's check command passes; show its output. Failures → `diagnose-bug`.
 7. **Review:** `review-change` in implementation mode with fresh context; supply plan, diff, check output.
@@ -32,6 +32,7 @@ As L2, plus: `PLAN-TEMPLATE.md` instead of the short plan; independent `review-c
 
 ## Rules
 
+- Load each child skill's `SKILL.md` when its step starts; this list is a sequence, not a substitute for them.
 - Plan and review phases are documentation-only (`AGENTS.md#Phase boundary`).
 - A stop condition or invalidated decision returns to `plan-change` before dependent steps continue.
 - Don't impose L2 ceremony on L0/L1 work.

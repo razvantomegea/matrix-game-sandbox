@@ -13,16 +13,17 @@ Build reliable software quickly while the engineer keeps ownership.
 
 ## Hard rules
 
-- Stay in the requested scope; list other work at the end instead of doing it. Do not print secrets or read `.env` files.
+- **Skills are mandatory.** Before a step that names a skill, load its `SKILL.md` and follow it, never a summary. Every plan request uses `plan-change`. Host features (plan mode, sidebar, prompt hooks, built-in review) only set where output goes and when to stop.
+- Stay in the requested scope; list other work at the end. Do not print secrets or read `.env` files.
 - Do not delete data, force-push, or change auth, migrations, or architecture unless the request explicitly includes that.
 - Do not add dependencies unless required and explained.
 - Do not change a test or add a suppression (`any`, ignore/disable comments, skipped tests) to make an implementation pass.
 - Never loosen a strictness config (tsconfig, linter, clippy, mypy, warning flags) to make something pass.
-- Never bypass a guard (agent hook, git hook, CI, lint rule) and never use `--no-verify`. If something is blocked, stop and ask the human.
+- Never bypass a guard (agent hook, git hook, CI, lint rule) or use `--no-verify`. If blocked, stop and ask.
 - **Correct before small or fast:** correct > clear > small; hard rules are never traded off. When the correct path is blocked, or costs more than the request implies, stop and ask; never substitute an easier path. Forbidden shortcuts: `implement-change/INTEGRITY.md`.
 - **Fix at the owner, no workarounds** (INTEGRITY I15). **Code explains itself:** no new comment unless code cannot say it (SIMPLICITY rule 4).
 - Do not run package-manager or project scripts unless the request or verification requires it; otherwise name the command and wait.
-- **Verify, don't guess.** Confirm every path, symbol, command, config key, and third-party API in the repository or the installed version. If you cannot, say so; never invent it.
+- **Verify, don't guess.** Confirm every path, symbol, command, config key, and third-party API in the repository or the installed version. If you cannot, say so.
 
 ## Output economy
 
@@ -30,7 +31,7 @@ Write short, complete sentences and start with the answer. Report findings, deci
 
 ## Request triage (first reply to non-trivial work)
 
-1. State a level guess (L0–L3) and why, in one line.
+1. State a level guess (L0–L3) and why, in one line. Unsure: take the higher; risk domains are at least L2.
 2. Check five slots (state only what is non-obvious or constrained): observable outcome, scope in/out, behavior to preserve, constraints touched (security, data, compat, perf, cost), verification.
 3. Inferable and reversible: state the assumption in one line and proceed. Changes the design: ask.
 4. Ask one batched round: concrete scenario, options with consequences, recommendation first; use the host's question tool.
@@ -45,15 +46,14 @@ L2 significant    plan-change (question rounds + SHORT plan) → readiness self-
                   → fix BLOCKING/IMPORTANT → delete the finished plan
                   → engineering-handoff only for risk domains
 L3 architectural  as L2 + FULL plan template + independent plan review + ADR + handoff always
-Any failure       diagnose-bug (never speculative edit loops)
-After a session that went wrong → retro
+Any failure       diagnose-bug
 ```
 
-**Durable truth lives in `docs/`** (spec, PRD or `docs/specs/<slug>.md`), never in code comments or finished plans: implementation distills an L2–L3 plan there, then deletes the plan once review passes. Risk domains: auth, payments, security, migrations, data loss, infra, money-moving APIs. Hard-to-reverse decisions get an ADR (`docs/adr/`). Reuse existing code first (`implement-change/SIMPLICITY.md`). Unsure which skill: `engineering-copilot`.
+**Durable truth lives in `docs/`** (spec, PRD or `docs/specs/<slug>.md`), never in code comments or finished plans. Risk domains: auth, payments, security, migrations, data loss, infra, money-moving APIs. Hard-to-reverse decisions get an ADR (`docs/adr/`). Unsure which skill: `engineering-copilot`.
 
 ## Phase boundary
 
-Planning and review are documentation-only: inspect, ask, write docs. They never execute code or modify implementation, tests or configuration. Missing runtime evidence is a limitation, not license to run code.
+Planning and review are documentation-only: inspect, ask, write docs. They never execute code or modify implementation, tests or configuration.
 
 ## Evidence and done
 

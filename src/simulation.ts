@@ -28,9 +28,10 @@ import {
   type HitEvent,
   type IncomingHit,
   type ParryResult,
+  sweepRadialHits,
   updateCombat,
 } from './combat';
-import { AGENT, DEATH, PLAYER, PROJECTILE, TIME } from './config';
+import { AGENT, DEATH, PLAYER, PROJECTILE, STUNT, TIME } from './config';
 import type { CombatInput } from './input';
 import {
   copyPlayerState,
@@ -47,6 +48,14 @@ import {
   spawnProjectile,
   updateProjectiles,
 } from './projectiles';
+import {
+  cancelStrikeLunge,
+  createStrikeLunge,
+  planStrikeLunge,
+  type StrikeLunge,
+  stepStrikeLunge,
+} from './strike-lunge';
+import { stuntHitHeight, stuntProgress } from './stunts';
 import { createTimeScale, type TimeScale, toggle } from './timescale';
 
 export type LifePhase = 'alive' | 'dying' | 'dead';
@@ -67,6 +76,7 @@ export interface Simulation {
   life: LifePhase;
   dyingTimer: number;
   neoAttackSerial: number;
+  lunge: StrikeLunge;
   prevNeoPhase: AttackPhase;
 }
 
@@ -152,6 +162,7 @@ export function createSimulation(
     life: 'alive',
     dyingTimer: 0,
     neoAttackSerial: 0,
+    lunge: createStrikeLunge(),
     prevNeoPhase: 'none',
   };
 }
@@ -187,6 +198,7 @@ export function stepSimulation(
   }
 
   sim.lastMove = intent.move;
+  player.stunt.blocked = combat.phase === 'windup' || combat.phase === 'active';
   updatePlayer(player, intent, world, playerDt, (e) => {
     sinks.onGameEvent(e);
     if (e.type === 'launch' || e.type === 'impact' || e.type === 'boom') {
@@ -204,6 +216,7 @@ export function stepSimulation(
       yaw: player.yaw,
       pitch: player.pitch,
       targets: agentTargets(agents),
+      strikesSuspended: player.stunt.kind !== null,
       onSwing: (kind, comboStep) => {
         sinks.onSwing(kind, comboStep);
         notifyCivilianHazard(civilians, 'combat', player.pos);
@@ -213,9 +226,11 @@ export function stepSimulation(
         sinks.onPlayerHitLanded(hit);
       },
     });
+    applySweep(sim, sinks);
     if (combat.phase === 'windup' && sim.prevNeoPhase !== 'windup') {
       sim.neoAttackSerial += 1;
     }
+    updateLunge(sim, playerDt);
     sim.prevNeoPhase = combat.phase;
   }
 
@@ -253,6 +268,7 @@ export function stepSimulation(
     world,
     playerPos: player.pos,
     playerForward: sim.playerForward,
+    playerHeight: stuntHitHeight(player.stunt),
     freezeActive: sim.stoppingBullets,
     onRipple: (pos, dir) => sinks.onRipple(pos, dir, slowFactor),
     onPlayerHit: (incoming, hitPos) => {
@@ -275,6 +291,51 @@ export function stepSimulation(
       sim.life = 'dead';
       sinks.onDeath();
     }
+  }
+}
+
+function applySweep(sim: Simulation, sinks: SimulationSinks): void {
+  const { player, agents } = sim;
+  const { stunt } = player;
+  if (
+    stunt.kind !== 'sweep' ||
+    stunt.sweepHitDone ||
+    stuntProgress(stunt) < STUNT.sweepHitAt
+  ) {
+    return;
+  }
+  stunt.sweepHitDone = true;
+  const hits = sweepRadialHits({
+    playerPos: player.pos,
+    yaw: player.yaw,
+    targets: agentTargets(agents),
+  });
+  for (const hit of hits) {
+    applyHitToAgent(agents, hit);
+    sinks.onPlayerHitLanded(hit);
+  }
+}
+
+function updateLunge(sim: Simulation, dt: number): void {
+  const { player, combat, lunge, world } = sim;
+  if (
+    sim.prevNeoPhase === 'windup' &&
+    combat.phase === 'active' &&
+    player.mode === 'ground' &&
+    (combat.action === 'punch' || combat.action === 'kick')
+  ) {
+    planStrikeLunge(lunge, {
+      pos: player.pos,
+      yaw: player.yaw,
+      attack: combat.action,
+      comboStep: combat.comboStep,
+      targets: agentTargets(sim.agents),
+    });
+  }
+  if (player.mode !== 'ground' || combat.phase !== 'active') {
+    cancelStrikeLunge(lunge);
+  } else {
+    stepStrikeLunge(lunge, player.pos, world, PLAYER.radius, dt);
   }
 }
 
@@ -336,6 +397,7 @@ export function resetSimulation(sim: Simulation): void {
   sim.lastMove = { x: 0, z: 0 };
   sim.stoppingBullets = false;
   sim.neoAttackSerial = 0;
+  cancelStrikeLunge(sim.lunge);
   sim.prevNeoPhase = 'none';
 }
 

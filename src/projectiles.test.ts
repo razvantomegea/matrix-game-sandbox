@@ -216,3 +216,80 @@ describe('projectile pool, collisions, and parry dispatch', () => {
     expect(hits).toEqual([COMBAT.bulletDamage]);
   });
 });
+
+describe('player hit height', () => {
+  function hits(bulletY: number, playerHeight?: number): number {
+    const sys = createProjectileSystem();
+    const world = buildWorld([], 40);
+    let count = 0;
+    spawnProjectile(sys, new Vector3(0, bulletY, -4), new Vector3(0, 0, 1));
+    for (let i = 0; i < 20; i += 1) {
+      updateProjectiles(sys, {
+        worldDt: 0.01,
+        realDt: 0.01,
+        world,
+        playerPos: new Vector3(),
+        playerForward: new Vector3(0, 0, -1),
+        playerHeight,
+        freezeActive: false,
+        onPlayerHit: () => {
+          count += 1;
+        },
+      });
+    }
+    return count;
+  }
+
+  it('lets a chest-high bullet pass over a low profile', () => {
+    expect(hits(1.3)).toBe(1);
+    expect(hits(1.3, 0.8)).toBe(0);
+    expect(hits(0.5, 0.8)).toBe(1);
+  });
+
+  function hitInOneStep(
+    from: Vector3,
+    to: Vector3,
+    playerHeight: number,
+  ): Vector3 | null {
+    const sys = createProjectileSystem();
+    const path = to.clone().sub(from);
+    let hit: Vector3 | null = null;
+    spawnProjectile(sys, from, path, path.length());
+    updateProjectiles(sys, {
+      worldDt: 1,
+      realDt: 1,
+      world: buildWorld([], 40),
+      playerPos: new Vector3(),
+      playerForward: new Vector3(0, 0, -1),
+      playerHeight,
+      freezeActive: false,
+      onPlayerHit: (_hit, pos) => {
+        hit = pos;
+      },
+    });
+    return hit;
+  }
+
+  it.each([
+    ['descending past the centre', [0, 2, -1], [0, 0.4, 0.6], 0.8, [0, 0.8, 0.2]],
+    ['ascending before the centre', [0, 0.2, -1], [0, 2.2, 1], 0.8, [0, 0.75, -0.45]],
+    ['falling vertically', [0.2, 2.5, 0], [0.2, 0.5, 0], 1.85, [0.2, 1.85, 0]],
+    ['level through the body', [0, 1, -2], [0, 1, 2], 1.85, [0, 1, -0.45]],
+    ['starting inside the body', [0, 1, 0], [0, 1, 2], 1.85, [0, 1, 0]],
+  ])(
+    'hits at the first point inside the body when %s',
+    (_name, from, to, height, expected) => {
+      const hit = hitInOneStep(new Vector3(...from), new Vector3(...to), height);
+      expect(hit?.distanceTo(new Vector3(...expected))).toBeCloseTo(0, 5);
+    },
+  );
+
+  it.each([
+    ['level above a lowered body', [0, 1, -2], [0, 1, 2]],
+    ['descending only after leaving the radius', [0, 2, -1], [0, 0.6, 1.2]],
+    ['stopping short of the body', [0, 0.5, -2], [0, 0.5, -0.6]],
+    ['falling vertically beside the body', [0.6, 2.5, 0], [0.6, 0.5, 0]],
+  ])('misses when %s', (_name, from, to) => {
+    expect(hitInOneStep(new Vector3(...from), new Vector3(...to), 0.8)).toBeNull();
+  });
+});

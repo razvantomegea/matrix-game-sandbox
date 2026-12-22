@@ -23,6 +23,8 @@ pnpm prerelease  # pnpm check && pnpm build && pnpm test:e2e
 | Space                        | Jump; wall-jump during a wall-run         |
 | Space, Space (within 280 ms) | Toggle flight                             |
 | Space / C (flight)           | Ascend / descend                          |
+| C (not flying)               | Stunt: slide, roll, sweep, flip or twist  |
+| K                            | Switch hero                               |
 | Q or CapsLock                | Bullet Time                               |
 | LMB / F or MMB / RMB         | Punch / kick / guard-parry                |
 | E (with Bullet Time)         | Freeze bullets in the forward cone        |
@@ -30,5 +32,9 @@ pnpm prerelease  # pnpm check && pnpm build && pnpm test:e2e
 | V / N / R / G                | Camera / Day-Night / Rain / Color grade   |
 | T (dev builds)               | Nearest Agent 3-round burst               |
 | H                            | Show or hide controls                     |
+
+A `public/models/neo.glb` drop-in appears on the second hero (press `K`).
+
+Code is MIT licensed (`LICENSE`); third-party assets keep their own licences.
 
 Behavior, contracts and decisions: [docs/specs/matrix-sandbox.md](docs/specs/matrix-sandbox.md).

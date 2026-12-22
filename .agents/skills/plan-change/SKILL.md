@@ -1,9 +1,9 @@
 ---
 name: plan-change
 description: >-
-  Use before nontrivial (L2-L3 or requested) implementation. Interviews in
-  frontier rounds, then writes a short (L2) or full (L3) plan; one
-  behavioral home, least code. Not for production code.
+  Use when asked for any plan, or before nontrivial (L2-L3) implementation.
+  Question rounds, then a short (L2) or full (L3) plan; one behavioral home,
+  least code. Not for production code.
 metadata:
   author: Razvan Tomgea
   version: "2.0.0"
@@ -49,6 +49,8 @@ Load [UI-SPEC.md](UI-SPEC.md) when the change has a design, mockup, screenshot, 
 
 An explicit request for exhaustive planning uses the full template at any level. Save under the repo's plan location, else `docs/plans/<YYYY-MM-DD>-<slug>.md`; record decision rounds in the plan's Decisions. The plan is temporary: its **Durable doc target** section names the doc that keeps the lasting ideas (existing spec/PRD/doc, else `docs/specs/<slug>.md`) and lists them: behavior, contracts, invariants, behavioral home, key decisions; never steps or code. Implementation distills them there; the plan is deleted once review passes. L3 expects ≥1 ADR in `docs/adr/`.
 
+**Host plan features** (plan mode, a plan sidebar, a prompt hook asking for a short plan or a one-sentence reply) set where the draft goes and when to stop, never the process or the shape. Finish the §2 rounds before writing the host's file, then write the full shape from the table, whatever length the host suggests. The host's file is the saved plan during review; on acceptance, copy it to the location above before the first edit.
+
 ## 4. Prefer one cohesive behavioral home
 
 A meaningful feature has **one obvious place** for its central behavior and invariants. Extend an existing owner first (SIMPLICITY rule 9). New code starts as a plain function or module; a class must earn its place through state, lifecycle, transactions, or real multi-method cohesion (rule 1). Existing repository conventions win.
@@ -78,7 +80,7 @@ READY only when: `OPEN QUESTIONS` is empty; every existing path, symbol and comm
 - **L2:** this readiness gate is the author's self-check; then the human accepts. Run `review-change` in plan mode only if the human asks.
 - **L3:** independent `review-change` in plan mode; resolve BLOCKING and IMPORTANT before acceptance.
 
-Otherwise the plan is DRAFT or BLOCKED. Material changes to accepted behavior, ownership, contracts, or rollout reopen affected decisions.
+Otherwise the plan is DRAFT or BLOCKED, and a "start" does not accept it: name what is open and ask. Material changes to accepted behavior, ownership, contracts, or rollout reopen affected decisions.
 
 ## Troubleshooting
 

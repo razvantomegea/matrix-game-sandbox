@@ -36,6 +36,7 @@ export interface InputOptions {
   onToggleColorGrade?: () => void;
   onToggleCodeVision?: () => void;
   onToggleGuns?: () => void;
+  onToggleHero?: () => void;
 }
 
 export interface InputController {
@@ -63,6 +64,7 @@ export function createInput(options: InputOptions): InputController {
   let lastSpaceMs: number | null = null;
   let jumpQueued = false;
   let doubleTapQueued = false;
+  let stuntQueued = false;
   let punchQueued = false;
   let kickQueued = false;
   let debugBurstQueued = false;
@@ -138,8 +140,18 @@ export function createInput(options: InputOptions): InputController {
       return;
     }
 
+    if (e.code === 'KeyK') {
+      options.onToggleHero?.();
+      return;
+    }
+
     if (e.code === 'KeyB') {
       options.onToggleGuns?.();
+      return;
+    }
+
+    if (e.code === 'KeyC') {
+      stuntQueued = true;
       return;
     }
 
@@ -188,6 +200,7 @@ export function createInput(options: InputOptions): InputController {
   function resetHeld(): void {
     held.clear();
     jumpQueued = false;
+    stuntQueued = false;
     doubleTapQueued = false;
     punchQueued = false;
     kickQueued = false;
@@ -210,9 +223,11 @@ export function createInput(options: InputOptions): InputController {
       doubleTap: doubleTapQueued,
       ascend: held.has('Space'),
       descend: held.has('KeyC'),
+      stunt: stuntQueued,
     };
 
     jumpQueued = false;
+    stuntQueued = false;
     doubleTapQueued = false;
     yawDeltaAcc = 0;
     pitchDeltaAcc = 0;

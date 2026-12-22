@@ -78,7 +78,7 @@ We already have the plan. Guide me through building it efficiently while I remai
 
 ## Prerequisites
 
-- Accepted plan (inline or on disk); human ready to type.
+- Accepted plan (L1: inline; L2–L3: the `plan-change` plan on disk); human ready to type.
 
 ## Limitations
 

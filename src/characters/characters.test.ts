@@ -15,6 +15,13 @@ import { createCombatState } from '../combat';
 import { CITY, CIVILIAN, COMBAT } from '../config';
 import { CHAIN_DELAY, chainExtension, strikeKinematics } from '../strike-motion';
 import {
+  createStuntState,
+  endStunt,
+  type StuntKind,
+  startStunt,
+  stuntProgress,
+} from '../stunts';
+import {
   cloneLoadedCharacter,
   hasCharacterModel,
   loadCharacterAssets,
@@ -1287,5 +1294,166 @@ describe('civilians', () => {
     crowd.sync(system, 1 / 60);
     expect(crowd.group.children[0]?.visible).toBe(false);
     expect(crowd.group.children[1]?.visible).toBe(true);
+  });
+});
+
+describe('stunt rig', () => {
+  const FRAME = 1 / 60;
+  const HIPS_Y = 0.94;
+
+  function rig() {
+    const library = createCharacterMaterialLibrary();
+    const actor = createHumanoidActor({ materials: library.neo, hasCoatTails: true });
+    const model = actor.root.children[0]?.children[0];
+    const hips = model?.children.find((c) => c instanceof Group && c.position.y > 0.5);
+    if (!model || !hips) throw new Error('rig has no hips');
+    const stunt = createStuntState();
+    const hipPos = new Vector3();
+
+    function frame(): void {
+      if (stunt.kind !== null) stunt.time += FRAME;
+      actor.update(FRAME, {
+        pos: new Vector3(),
+        yaw: 0,
+        pitch: 0,
+        horizontalSpeed: 0,
+        verticalVel: 0,
+        mode: 'ground',
+        stunt,
+      });
+      actor.root.updateWorldMatrix(true, true);
+    }
+
+    return {
+      actor,
+      model,
+      stunt,
+      frame,
+      start(kind: StuntKind) {
+        startStunt(stunt, kind, 0, -1, 1, 16);
+      },
+      runTo(progress: number) {
+        while (stuntProgress(stunt) < progress) frame();
+      },
+      hipHeight: () => hips.getWorldPosition(hipPos).y,
+      turn: () => 2 * Math.acos(Math.min(1, Math.abs(model.quaternion.w))),
+    };
+  }
+
+  function lowestVertex(root: Object3D): number {
+    const vertex = new Vector3();
+    let lowest = Number.POSITIVE_INFINITY;
+    root.traverse((node) => {
+      if (!(node instanceof Mesh)) return;
+      const positions = node.geometry.attributes.position;
+      for (let i = 0; i < positions.count; i += 1) {
+        vertex.fromBufferAttribute(positions, i).applyMatrix4(node.matrixWorld);
+        lowest = Math.min(lowest, vertex.y);
+      }
+    });
+    return lowest;
+  }
+
+  it.each(['sideRoll', 'slide', 'landingRoll', 'sweep'] as const)(
+    'keeps the lowest vertex of a %s on the ground',
+    (kind) => {
+      const r = rig();
+      r.frame();
+      r.start(kind);
+      r.runTo(0.12);
+      while (stuntProgress(r.stunt) <= 0.88) {
+        expect(Math.abs(lowestVertex(r.model))).toBeLessThanOrEqual(0.03);
+        r.frame();
+      }
+    },
+  );
+
+  it('flips about the hips', () => {
+    const r = rig();
+    r.frame();
+    r.start('wallFlip');
+    while (stuntProgress(r.stunt) < 1) {
+      r.frame();
+      expect(Math.abs(r.hipHeight() - HIPS_Y)).toBeLessThan(0.01);
+    }
+  });
+
+  it('eases upright when a twist is cut short', () => {
+    const r = rig();
+    r.start('aerialTwist');
+    r.runTo(0.5);
+    expect(r.turn()).toBeGreaterThan(1);
+    endStunt(r.stunt);
+    for (let n = 0; n < 30; n += 1) r.frame();
+    expect(r.turn()).toBeLessThan(0.02);
+  });
+
+  it('never snaps when a twist becomes a landing roll', () => {
+    const r = rig();
+    r.start('aerialTwist');
+    r.runTo(0.72);
+    r.start('landingRoll');
+    const previous = r.model.quaternion.clone();
+    for (let n = 0; n < 36; n += 1) {
+      r.frame();
+      expect(previous.angleTo(r.model.quaternion)).toBeLessThanOrEqual(0.5);
+      previous.copy(r.model.quaternion);
+    }
+  });
+
+  it('lifts the hips smoothly when a slide becomes a twist', () => {
+    const r = rig();
+    r.start('slide');
+    r.runTo(0.7);
+    r.start('aerialTwist');
+    let previous = r.hipHeight();
+    for (let n = 0; n < 20; n += 1) {
+      r.frame();
+      expect(Math.abs(r.hipHeight() - previous)).toBeLessThanOrEqual(0.4);
+      previous = r.hipHeight();
+      if (n >= 9) expect(Math.abs(previous - HIPS_Y)).toBeLessThan(0.02);
+    }
+  });
+
+  it('never moves the model of an actor without stunts', () => {
+    const r = rig();
+    for (let n = 0; n < 10; n += 1) r.frame();
+    expect(r.turn()).toBe(0);
+    expect(r.model.position.toArray()).toEqual([0, 0, 0]);
+  });
+});
+
+describe('courier outfit', () => {
+  it('fits the mesh budget and wears no coat cloth', () => {
+    const library = createCharacterMaterialLibrary();
+    const kade = createHumanoidActor({
+      materials: library.kade,
+      outfit: 'courier',
+      strikeTrail: true,
+    });
+    const count = countMeshesAndTris(kade.root);
+    expect(count.tris).toBeLessThanOrEqual(TRIANGLE_BUDGET);
+    expect(count.meshes).toBeLessThanOrEqual(NEO_MESH_BASELINE + MESH_HEADROOM);
+    expect(kade.coat).toBeNull();
+  });
+});
+
+describe('humanoid actor reset', () => {
+  it('drops the flight lean', () => {
+    const library = createCharacterMaterialLibrary();
+    const actor = createHumanoidActor({ materials: library.neo });
+    const input: HumanoidPoseInput = {
+      pos: new Vector3(),
+      yaw: 0,
+      pitch: 0,
+      horizontalSpeed: 40,
+      verticalVel: 0,
+      mode: 'flying',
+    };
+    for (let n = 0; n < 60; n += 1) actor.update(1 / 60, input);
+    expect(Math.abs(actor.root.children[0]?.rotation.x ?? 0)).toBeGreaterThan(1);
+    actor.reset();
+    actor.update(1 / 60, { ...input, horizontalSpeed: 0, mode: 'ground' });
+    expect(actor.root.children[0]?.rotation.x).toBeCloseTo(0);
   });
 });

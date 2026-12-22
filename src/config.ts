@@ -14,6 +14,7 @@ export const PLAYER = {
   jumpVel: 14,
   gravity: 30,
   eyeHeight: 1.7,
+  bodyHeight: 1.85,
   radius: 0.4,
   wallRunMinSpeed: 9,
   wallRunReach: 0.8,
@@ -23,6 +24,37 @@ export const PLAYER = {
   airEase: 8,
   rollEase: 12,
   wallRunRollEase: 14,
+} as const;
+
+export const STUNT = {
+  durationSec: {
+    sideRoll: 0.55,
+    slide: 0.7,
+    landingRoll: 0.6,
+    wallFlip: 0.75,
+    aerialTwist: 0.6,
+    sweep: 0.5,
+  },
+  sideRollDist: 3.6,
+  exitSpeed: 7,
+  landingRollMinSpeed: 6,
+  landingArmFallSpeed: 8,
+  landingArmHeight: 6,
+  wallFlipOut: 6,
+  wallFlipUp: 11,
+  chainFrom: 0.65,
+  jumpCancelFrom: 0.6,
+  lowFrom: 0.15,
+  lowTo: 0.85,
+  hitHeight: { sideRoll: 0.9, slide: 0.8, landingRoll: 0.9, sweep: 1 },
+  eyeDrop: { sideRoll: 0.8, slide: 0.9, landingRoll: 0.8, sweep: 0.5 },
+  sweepRadius: 2,
+  sweepHitAt: 0.35,
+  sweepFootReach: 1,
+  sweepHitLift: 0.3,
+  poseFadeSec: 0.12,
+  poseCarryEase: 14,
+  eyeDropEase: 20,
 } as const;
 
 export const FLIGHT = {
