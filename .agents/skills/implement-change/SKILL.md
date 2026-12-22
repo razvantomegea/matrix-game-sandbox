@@ -38,7 +38,7 @@ For each plan step:
 1. **Locate** the edit point; before adding a non-trivial function, type, or constant, run the reuse scan (SIMPLICITY rule 9).
 2. **Red** (default for clear specs and always for bug fixes): write one test at an agreed seam that fails for the right reason. Run it and see it fail.
 3. **Green:** write only enough code to pass it. No anticipated features. (For exploratory or UI slices, disciplined iterative test-last inside the same small vertical slice is acceptable.)
-4. **Repeat** for the next behavior in the step, then run the step's check and record the result against the step.
+4. **Repeat** for the next behavior in the step, then run the step's check once and record the result against the step. How much to check: `AGENTS.md#Evidence and done`.
 
 Tests go only at the seams the plan agreed. A new seam is a plan change: ask.
 
@@ -52,7 +52,7 @@ Reject these anti-patterns:
 
 Keep structural tidying/refactoring in its own step or commit separate from the behavioral change (SIMPLICITY rule 13); `review-change` is read-only and only flags defects for a later `implement-change` pass. When tests are impractical for a step (pure config, generated code), say why and name the check that covers it.
 
-If a check fails unexpectedly, establish the cause before another change (`diagnose-bug` if stuck). Never weaken a test, loosen a strictness config, or add a suppression to make it pass ([INTEGRITY.md](INTEGRITY.md)).
+If a command or tool call fails unexpectedly, read the error. Retry once only when it is transient (network, rate limit); otherwise change the approach. A guard that blocks you means stop and ask. If a check fails unexpectedly, establish the cause before another change (`diagnose-bug` if stuck). Never weaken a test, loosen a strictness config, or add a suppression to make it pass ([INTEGRITY.md](INTEGRITY.md)).
 
 ## 3. One obvious behavioral home
 
@@ -66,7 +66,7 @@ Follow [caveman](../caveman/SKILL.md) by default for routine progress; use full 
 
 | Kind | Example |
 |------|---------|
-| Terse | "S-03 done. `SearchManager.search` sequence guard green. Next: wire hook." |
+| Terse | "S-03 is done and the `SearchManager.search` sequence guard passes. Next: wire the hook." |
 | Full | "This migration drops `legacy_token`. Rows cannot be restored automatically. Confirm before I run it." |
 
 ## 5. Self-review before done

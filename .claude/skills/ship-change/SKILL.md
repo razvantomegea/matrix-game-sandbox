@@ -23,7 +23,7 @@ Sequence the workflow in `AGENTS.md#Workflow`; child skills own every detail. L0
 5. **Build:** `implement-change` in small tested slices at the agreed seams; distill the plan's lasting ideas into its durable doc target.
 6. **Check:** the repo's check command passes; show its output. Failures → `diagnose-bug`.
 7. **Review:** `review-change` in implementation mode with fresh context; supply plan, diff, check output.
-8. **Fix:** resolve BLOCKING and IMPORTANT findings, then re-run check. A behavior-changing fix updates the durable doc and gets a final `review-change` on the completed diff. Delete the finished plan only once that review passes.
+8. **Fix:** confirm each BLOCKING and IMPORTANT finding against the code first; list each one you reject, with evidence, in the final report. Rejecting a BLOCKING finding needs the human's agreement. Fix the rest, then re-run check. A behavior-changing fix updates the durable doc and gets a final `review-change` on the completed diff. If the second review round still reports a confirmed BLOCKING or IMPORTANT finding, stop and ask the human before fixing further; never report a pass. Delete the finished plan only once review passes.
 9. **Handoff:** `engineering-handoff` only for risk domains (`AGENTS.md`).
 
 ## L3 architectural

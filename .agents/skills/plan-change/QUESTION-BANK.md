@@ -14,7 +14,7 @@ The **frontier** is every question whose prerequisites are already settled. Ask 
 ➡️ <recommended answer, worded so "yes" accepts it, plus its cost>
 ```
 
-Facts are the agent's job: look them up (a fresh-context subagent when the host has one); never ask the engineer to locate code. Decisions are the human's: put each to them and wait. A recommendation or silence is not an answer.
+Facts are the agent's job: look them up (a fresh-context subagent when the host has one); never ask the engineer to locate code. When several sources describe the change (ticket, spec, design), list where they disagree; ask which wins unless documented precedence or an earlier answer settles it. Decisions are the human's: put each to them and wait. A recommendation or silence is not an answer.
 
 **Bad:** "Any edge cases?"
 **Good:** see the example below.

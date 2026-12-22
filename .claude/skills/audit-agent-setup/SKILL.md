@@ -53,6 +53,12 @@ Preserve: commands that cannot be easily discovered, unusual architectural bound
 
 Remove generic instructions (write clean code, use good names, follow best practices, generic TypeScript/React advice) unless this repository has a specific non-standard interpretation.
 
+Also flag rules written for an older model, and repeat this audit after a model change:
+
+- Style rules that sacrifice grammar to save tokens; they make replies hard to read.
+- Orders to verify, re-run or double-check repeatedly. Keep one definition of done and say when extra checking is worth it.
+- Step-by-step instructions where a stated outcome and a way to check it would do.
+
 ## Step 4 — Optimize for the workflow
 
 Workflow: the one in `AGENTS.md#Workflow`; don't restate it in the audited repo.

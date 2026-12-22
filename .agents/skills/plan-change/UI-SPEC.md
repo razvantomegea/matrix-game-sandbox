@@ -20,7 +20,7 @@ Open and read every reference yourself before asking; ask only what the images c
 
 Put the visual specification in Part A §4 (Contracts) and its acceptance checks in Part B §7 (Verification matrix). Before any step, inspect every reference (open the images; do not assume from filenames) and write down what a builder cannot guess:
 
-- Reference inventory: each file, the screen it shows, and which wins on conflict. Mark mockup placeholders (red labels, grey boxes, lorem text) as "never rendered".
+- Reference inventory: each file, the screen it shows, and which wins on conflict. List every place the references disagree with each other or with the text. Mark mockup placeholders (red labels, grey boxes, lorem text) as "never rendered".
 - Tokens: font family for every text role (nav, body, buttons, forms, footer, not just headings), size, weight, case, tracking, line-height; colours and surfaces; spacing, gutters, grid columns and gaps; image aspect ratios; button styles and where each is used. Mark values read by eye as estimates and name how and when they are measured (design file, devtools).
 - Every shared region (header, footer, banners, bands): content, order, icons and their destinations, active and hover state.
 - Per-screen table: sections in order, with text case, copy, button style, image role, alignment and what is deliberately absent (for example "no site title over the video").

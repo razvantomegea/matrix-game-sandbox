@@ -30,11 +30,11 @@ Review is documentation-only (`AGENTS.md#Phase boundary`). Suggested patches are
 
 ## 2. Two axes, kept apart
 
-When the host supports subagents, run **Spec** and **Standards** as two parallel fresh-context subagents, each given the diff commands, commit list, and its own sources. Report them side by side under their own headings; **never merge or rerank** across axes. Without subagents, do Spec fully, then Standards.
+When the host supports subagents, run **Spec** and **Standards** as two parallel fresh-context subagents, each briefed with its sources, commit list, diff commands and check output first, and the acceptance bar last. Point them at `AGENTS.md` instead of paraphrasing its rules, and check their findings against the code before reporting them. Report them side by side under their own headings; **never merge or rerank** across axes. Without subagents, do Spec fully, then Standards.
 
 ### Spec — behavioral correctness
 
-Missing or partial requirements, behavior nobody asked for, contracts that look implemented but are wrong, regressions. Derive **invariants** (safety, ordering, data integrity, compatibility, liveness) as *given → operation → required outcome* and try to falsify each with realistic counterexamples: boundaries, duplicates, retries, races, stale async, unauthorized callers, rollback. Label unverified ideas as hypotheses. Quote the spec line for each finding. IMPORTANT by default: the diff's behavior not distilled into, or drifting from, its durable `docs/` spec/PRD; a finished plan left in `docs/plans/` (the plan under review is exempt). INTEGRITY I8, I11 and I12 belong to this axis: BLOCKING when its Deviations rule does not permit them.
+Missing or partial requirements, behavior or edits nobody asked for, contracts that look implemented but are wrong, regressions. Derive **invariants** (safety, ordering, data integrity, compatibility, liveness) as *given → operation → required outcome* and try to falsify each with realistic counterexamples: boundaries, duplicates, retries, races, stale async, unauthorized callers, rollback. Label unverified ideas as hypotheses. Quote the spec line for each finding. IMPORTANT by default: the diff's behavior not distilled into, or drifting from, its durable `docs/` spec/PRD; a finished plan left in `docs/plans/` (the plan under review is exempt). INTEGRITY I8, I11 and I12 belong to this axis: BLOCKING when its Deviations rule does not permit them.
 
 ### Standards — repo rules and maintainability
 

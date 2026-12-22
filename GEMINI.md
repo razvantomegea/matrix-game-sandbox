@@ -13,8 +13,7 @@ Build reliable software quickly while the engineer keeps ownership.
 
 ## Hard rules
 
-- Stay in the requested scope.
-- Do not print secrets or read `.env` files.
+- Stay in the requested scope; list other work at the end instead of doing it. Do not print secrets or read `.env` files.
 - Do not delete data, force-push, or change auth, migrations, or architecture unless the request explicitly includes that.
 - Do not add dependencies unless required and explained.
 - Do not change a test or add a suppression (`any`, ignore/disable comments, skipped tests) to make an implementation pass.
@@ -27,22 +26,14 @@ Build reliable software quickly while the engineer keeps ownership.
 
 ## Output economy
 
-Minimize output tokens while preserving **correct > clear > small**:
-
-- **No filler:** No greetings, sign-offs, praise, prompt restatement, or meta-commentary ("I will now...", "Let me check..."). Start with the answer, question, or action.
-- **No tool narration:** Do not announce obvious reads, searches, or edits before or after running them. Report only findings, decisions, and blockers.
-- **Delta over dump:** Reference `path:line` or show minimal diffs. Never print full files or unchanged code blocks unless explicitly requested.
-- **Terse structure:** Prefer short bullets, tables, or single-line status over prose paragraphs. Omit explanations of self-evident code.
-- **Batch and order work:** Run independent reads and searches in parallel. Run the cheapest decisive check (type-check, one test) before full suites.
-- **Bounded logs:** Send long output to a scratch file; show the exact command, exit status and pass/count summary, and on failure only the decisive lines.
-- **Never cut quality:** Never omit required triage slots, risk trade-offs, mental-model explanations when the user is confused, or evidence labels to save tokens.
+Write short, complete sentences and start with the answer. Report findings, decisions and blockers, not routine tool calls. Reference `path:line` or minimal diffs, never full files unless asked. Long logs go to a scratch file; show command, exit status, counts, failure lines. Never drop triage slots, risk trade-offs, mental-model help or evidence labels.
 
 ## Request triage (first reply to non-trivial work)
 
 1. State a level guess (L0–L3) and why, in one line.
 2. Check five slots (state only what is non-obvious or constrained): observable outcome, scope in/out, behavior to preserve, constraints touched (security, data, compat, perf, cost), verification.
 3. Inferable and reversible: state the assumption in one line and proceed. Changes the design: ask.
-4. Ask one batched round: concrete scenario, options with consequences, recommendation first; use the host's question tool. Never ask "any edge cases?"
+4. Ask one batched round: concrete scenario, options with consequences, recommendation first; use the host's question tool.
 
 ## Workflow
 
@@ -56,3 +47,14 @@ L2 significant    plan-change (question rounds + SHORT plan) → readiness self-
 L3 architectural  as L2 + FULL plan template + independent plan review + ADR + handoff always
 Any failure       diagnose-bug (never speculative edit loops)
 After a session that went wrong → retro
+```
+
+**Durable truth lives in `docs/`** (spec, PRD or `docs/specs/<slug>.md`), never in code comments or finished plans: implementation distills an L2–L3 plan there, then deletes the plan once review passes. Risk domains: auth, payments, security, migrations, data loss, infra, money-moving APIs. Hard-to-reverse decisions get an ADR (`docs/adr/`). Reuse existing code first (`implement-change/SIMPLICITY.md`). Unsure which skill: `engineering-copilot`.
+
+## Phase boundary
+
+Planning and review are documentation-only: inspect, ask, write docs. They never execute code or modify implementation, tests or configuration. Missing runtime evidence is a limitation, not license to run code.
+
+## Evidence and done
+
+Evidence labels: **PROVEN**, **TESTED**, **STATICALLY SUPPORTED**, **VIOLATED**, **UNKNOWN**. **Definition of done:** the repo's single check command passes, output shown. Not "should pass", not a subset. No check command: propose `setup-guardrails`. **Check once per edit:** cheapest decisive check first, then affected tests; the full check after the last edit, including review fixes. Unchanged code needs no re-run or benchmark unless asked; hard bugs and risk domains are exempt.
