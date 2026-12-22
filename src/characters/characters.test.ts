@@ -1,12 +1,14 @@
 import {
-  type AnimationClip,
+  AnimationClip,
   BoxGeometry,
   Group,
   Mesh,
   MeshStandardMaterial,
   Object3D,
+  QuaternionKeyframeTrack,
   Texture,
   Vector3,
+  VectorKeyframeTrack,
 } from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { generateCityLayout, mulberry32 } from '../city-layout';
@@ -26,7 +28,10 @@ import {
   hasCharacterModel,
   loadCharacterAssets,
   parseAvailableCharacterModels,
+  parseNeoClipEntries,
+  ROOT_POSITION_TRACK,
   resolveMixamoBoneMap,
+  stripRootMotion,
 } from './asset-loader';
 import {
   claimNearestCivilian,
@@ -53,6 +58,7 @@ import { buildProceduralHumanoidMesh, SHIN_FOOT_LEN } from './human-mesh';
 import { createHumanoidActor, type HumanoidPoseInput } from './human-rig';
 import { applyMartialArtsPose } from './martial-arts';
 import { createCharacterMaterialLibrary } from './materials';
+import { createNeoClipPlayer, selectNeoClip } from './neo-animation';
 import { createPose } from './pose';
 import { createStrikeTrail, stepStrikeTrail } from './strike-trail';
 
@@ -126,6 +132,76 @@ describe('asset-loader', () => {
 
     expect(pack.models.neo).toBeUndefined();
     expect(pack.errors).toEqual([{ role: 'neo', message: 'bad glb' }]);
+  });
+
+  it('lists only known clip names under neo/anims', () => {
+    expect(
+      parseNeoClipEntries(['neo/anims/jab.glb', 'neo/anims/foo.glb', 'jab.glb']),
+    ).toEqual(['jab']);
+  });
+
+  it('matches only the hips position track across Mixamo naming forms', () => {
+    for (const name of [
+      'mixamorigHips.position',
+      'mixamorig:Hips.position',
+      'mixamorig1Hips.position',
+      'mixamorig_Hips.position',
+      'Hips.position',
+      'mixamorigHips_1.position',
+    ]) {
+      expect(ROOT_POSITION_TRACK.test(name), name).toBe(true);
+    }
+    expect(ROOT_POSITION_TRACK.test('mixamorigSpine.position')).toBe(false);
+    expect(ROOT_POSITION_TRACK.test('mixamorigHips.quaternion')).toBe(false);
+  });
+
+  it('strips horizontal root motion and keeps the vertical axis without mutating input', () => {
+    const rotation = () =>
+      new QuaternionKeyframeTrack(
+        'mixamorigHips.quaternion',
+        [0, 1],
+        [0, 0, 0, 1, 0, 1, 0, 0],
+      );
+    const yUp = new AnimationClip('y', 1, [
+      new VectorKeyframeTrack('mixamorigHips.position', [0, 1], [0, 1, 0, 2, 3, 4]),
+      rotation(),
+    ]);
+    const zUp = new AnimationClip('z', 1, [
+      new VectorKeyframeTrack('mixamorigHips.position', [0, 1], [1, 2, 100, 5, 6, 90]),
+    ]);
+
+    const strippedY = stripRootMotion(yUp);
+    expect(Array.from(strippedY.tracks[0]?.values ?? [])).toEqual([0, 1, 0, 0, 3, 0]);
+    expect(Array.from(strippedY.tracks[1]?.values ?? [])).toEqual(
+      Array.from(rotation().values),
+    );
+    expect(Array.from(stripRootMotion(zUp).tracks[0]?.values ?? [])).toEqual([
+      1, 2, 100, 1, 2, 90,
+    ]);
+    expect(Array.from(yUp.tracks[0]?.values ?? [])).toEqual([0, 1, 0, 2, 3, 4]);
+  });
+
+  it('loads clips beside neo.glb and reports a failing clip without losing the model', async () => {
+    const scene = new Group();
+    const jab = new AnimationClip('mixamo.com', 1, []);
+    const loadGltf = vi.fn(async (url: string) => {
+      if (url.endsWith('cross.glb')) throw new Error('bad clip');
+      return { scene, animations: url.includes('/anims/') ? [jab] : [] };
+    });
+    const pack = await loadCharacterAssets(
+      ['neo.glb', 'neo/anims/Jab.glb', 'neo/anims/cross.glb'],
+      loadGltf,
+    );
+
+    expect(loadGltf).toHaveBeenCalledWith('/models/neo/anims/Jab.glb');
+    expect(Object.keys(pack.models.neo?.clips ?? {})).toEqual(['jab']);
+    expect(pack.errors).toEqual([{ role: 'neo', message: 'clip cross: bad clip' }]);
+  });
+
+  it('loads no clips when neo.glb is absent', async () => {
+    const loadGltf = vi.fn();
+    await loadCharacterAssets(['neo/anims/jab.glb'], loadGltf);
+    expect(loadGltf).not.toHaveBeenCalled();
   });
 
   it('resolves Mixamo bones with and without the colon prefix', () => {
@@ -1124,6 +1200,177 @@ describe('martial arts pose', () => {
     expect(Math.abs(pose.hips[1] - -0.5)).toBeGreaterThan(
       Math.abs(pose.leftForeArm[0] - 1.3) * 0.5,
     );
+  });
+});
+
+describe('neo clips', () => {
+  const clipNamed = (name: string) =>
+    new AnimationClip(name, 1, [
+      new VectorKeyframeTrack('mixamorigSpine.position', [0, 1], [0, 0, 0, 0, 1, 0]),
+    ]);
+  const rigWithSpine = () => {
+    const root = new Group();
+    namedBone('mixamorigSpine', root);
+    return root;
+  };
+  const still: HumanoidPoseInput = {
+    pos: new Vector3(),
+    yaw: 0,
+    pitch: 0,
+    horizontalSpeed: 0,
+    verticalVel: 0,
+    mode: 'ground',
+  };
+  const striking = (action: 'punch' | 'kick') => {
+    const combat = createCombatState();
+    combat.action = action;
+    combat.phase = 'active';
+    combat.phaseDuration = 0.07;
+    combat.phaseTime = 0.035;
+    combat.comboStep = 1;
+    return combat;
+  };
+
+  it('selects a clip from combat, movement and stance state', () => {
+    const pick = (
+      input: Partial<HumanoidPoseInput>,
+      combat = createCombatState(),
+      stance = false,
+    ) => selectNeoClip({ ...still, ...input }, combat, strikeKinematics(combat), stance);
+    const guard = createCombatState();
+    guard.guarding = true;
+    const roundhouse = striking('kick');
+    roundhouse.kickVariant = 'roundhouse';
+    const finisher = striking('punch');
+    finisher.comboStep = COMBAT.comboSteps;
+
+    expect(pick({}, guard)).toBe('guard');
+    expect(pick({}, striking('punch'))).toBe('jab');
+    expect(pick({}, finisher)).toBe('hook');
+    expect(pick({}, roundhouse)).toBe('kick_roundhouse');
+    expect(pick({}, createCombatState(), true)).toBe('combat_idle');
+    expect(pick({})).toBe('idle');
+    expect(pick({ horizontalSpeed: 1.5 })).toBe('walk');
+    expect(pick({ horizontalSpeed: 7 })).toBe('run');
+    expect(pick({ mode: 'flying' })).toBe('fly_hover');
+    expect(pick({ mode: 'flying', horizontalSpeed: 220 })).toBe('fly_fast');
+  });
+
+  it('scrubs strike clips to combat progress and falls back when a clip is missing', () => {
+    const root = rigWithSpine();
+    const push = clipNamed('push');
+    const idle = clipNamed('idle');
+    const player = createNeoClipPlayer(root, { kick_push: push, idle });
+    const combat = striking('kick');
+    const kin = strikeKinematics(combat);
+
+    expect(player.update('kick_roundhouse', kin, 0, 1 / 60)).toBe(true);
+    const action = player.mixer.existingAction(push);
+    expect(action?.paused).toBe(true);
+    expect(action?.time).toBeCloseTo(kin.progress * push.duration, 6);
+    player.update('kick_roundhouse', { ...kin, progress: 1 }, 0, 1 / 60);
+    expect(action?.time).toBeCloseTo(0.999, 6);
+
+    player.update('idle', strikeKinematics(createCombatState()), 0, 1 / 60);
+    expect(player.mixer.existingAction(idle)?.paused).toBe(false);
+  });
+
+  it('crossfades 0.08 s into combat clips and 0.2 s into locomotion clips', () => {
+    const jab = clipNamed('jab');
+    const walk = clipNamed('walk');
+    const player = createNeoClipPlayer(rigWithSpine(), { jab, walk });
+    const kin = strikeKinematics(createCombatState());
+    const weight = (clip: AnimationClip) =>
+      player.mixer.existingAction(clip)?.getEffectiveWeight();
+    const advance = (name: 'jab' | 'walk', sec: number) => {
+      player.update(name, kin, 1.5, sec);
+    };
+
+    advance('walk', 0.5);
+    advance('jab', 0);
+    advance('jab', 0.04);
+    expect(weight(jab)).toBeCloseTo(0.5, 2);
+    advance('jab', 0.1);
+    advance('walk', 0);
+    advance('walk', 0.1);
+    expect(weight(walk)).toBeCloseTo(0.5, 2);
+  });
+
+  it('reports false when nothing in the fallback chain exists', () => {
+    const player = createNeoClipPlayer(rigWithSpine(), { jab: clipNamed('jab') });
+    const kin = strikeKinematics(createCombatState());
+    expect(player.update('fly_fast', kin, 0, 1 / 60)).toBe(false);
+  });
+
+  it('stays continuous when a crossfade is interrupted', () => {
+    const jab = clipNamed('jab');
+    const walk = clipNamed('walk');
+    const idle = clipNamed('idle');
+    const player = createNeoClipPlayer(rigWithSpine(), { jab, walk, idle });
+    const kin = strikeKinematics(createCombatState());
+    const weights = () =>
+      [walk, jab, idle].map(
+        (clip) => player.mixer.existingAction(clip)?.getEffectiveWeight() ?? 0,
+      );
+
+    player.update('walk', kin, 1.5, 0.5);
+    player.update('jab', kin, 0, 0.04);
+    for (const name of ['walk', 'idle'] as const) {
+      const before = weights();
+      player.update(name, kin, 1.5, 0);
+      expect(weights()).toEqual(before);
+      player.update(name, kin, 1.5, 0.02);
+      expect(weights().reduce((sum, w) => sum + w, 0)).toBeCloseTo(1, 6);
+    }
+  });
+
+  it('reaches combat_idle from movement and flight states', () => {
+    const player = createNeoClipPlayer(rigWithSpine(), {
+      combat_idle: clipNamed('combat_idle'),
+    });
+    const kin = strikeKinematics(createCombatState());
+    for (const name of ['walk', 'run', 'fly_hover', 'fly_fast'] as const) {
+      expect(player.update(name, kin, 4, 1 / 60), name).toBe(true);
+    }
+  });
+
+  const loadedNeo = (clips: Parameters<typeof createNeoClipPlayer>[1]) =>
+    createHumanoidActor({
+      materials: createCharacterMaterialLibrary().neo,
+      loadedAsset: { role: 'neo', scene: rigWithSpine(), animations: [], clips },
+    });
+  const spineOf = (actor: ReturnType<typeof loadedNeo>) =>
+    actor.root.getObjectByName('mixamorigSpine');
+
+  it('drives a loaded Neo from its clips and drops them on reset', () => {
+    const actor = loadedNeo({ idle: clipNamed('idle') });
+    for (let i = 0; i < 30; i += 1) actor.update(1 / 60, still);
+    expect(spineOf(actor)?.position.y).toBeGreaterThan(0.3);
+
+    actor.reset();
+    expect(spineOf(actor)?.position.y).toBe(0);
+  });
+
+  it('poses the spine procedurally when no clip covers the state', () => {
+    const actor = loadedNeo({ jab: clipNamed('jab') });
+    for (let i = 0; i < 30; i += 1) {
+      actor.update(1 / 60, { ...still, bulletTimeActive: true, forwardMove: -1 });
+    }
+    expect(spineOf(actor)?.position.y).toBe(0);
+    expect(Math.abs(spineOf(actor)?.rotation.x ?? 0)).toBeGreaterThan(0.2);
+  });
+
+  it('applies the procedural body spin only when no clip drives the strike', () => {
+    const combat = striking('kick');
+    combat.kickVariant = 'roundhouse';
+    combat.phaseTime = 0.069;
+    const bodyYaw = (actor: ReturnType<typeof loadedNeo>) => {
+      actor.update(1 / 60, { ...still, combat });
+      return actor.root.children[0]?.rotation.y ?? 0;
+    };
+
+    expect(bodyYaw(loadedNeo({ kick_roundhouse: clipNamed('kick') }))).toBeCloseTo(0);
+    expect(bodyYaw(loadedNeo({ walk: clipNamed('walk') }))).toBeCloseTo(1.57, 2);
   });
 });
 

@@ -13,6 +13,7 @@ import {
 import type { NeoRenderMode } from '../camera';
 import type { CombatState } from '../combat';
 import { CIVILIAN, COMBAT, FLIGHT, PLAYER, STUNT } from '../config';
+import { type StrikeKinematics, strikeKinematics } from '../strike-motion';
 import { isGroundStunt, type StuntKind, stuntProgress } from '../stunts';
 import {
   cloneLoadedCharacter,
@@ -37,6 +38,7 @@ import {
 } from './human-mesh';
 import { advanceStride, type StrideState } from './locomotion';
 import { type HumanoidMaterialSet, upgradeLoadedModelMaterials } from './materials';
+import { createNeoClipPlayer, type NeoClipPlayer, selectNeoClip } from './neo-animation';
 import {
   blendTo,
   createPose,
@@ -71,6 +73,7 @@ const BONE_KEYS = ['spine', 'chest', 'neck', 'head'] as const;
 const FOOT_LOCAL_Y = -SHIN_FOOT_LEN;
 const _pins = restPins();
 const _capsules = createLegCapsules();
+const NO_STRIKE: StrikeKinematics = { stage: 'none', stageT: 0, progress: 0 };
 const _box = new Box3();
 const _turn = new Quaternion();
 const _turnEuler = new Euler();
@@ -182,6 +185,7 @@ export function createHumanoidActor(options: {
   let joints: ProceduralHumanoidJoints | null = null;
   let bones: MixamoBoneMap = {};
   let mixer: AnimationMixer | null = null;
+  let clipPlayer: NeoClipPlayer | null = null;
   let dedicated: Material[] = options.materials.all;
   let coat: CoatCloth | null = null;
   let trail: StrikeTrail | null = null;
@@ -198,8 +202,11 @@ export function createHumanoidActor(options: {
       options.envMap ?? null,
       options.envIntensity ?? 1,
     );
+    const clips = options.loadedAsset.clips;
     const clip = cloned.animations[0];
-    if (clip) {
+    if (clips) {
+      clipPlayer = createNeoClipPlayer(cloned.root, clips);
+    } else if (clip) {
       mixer = new AnimationMixer(cloned.root);
       mixer.clipAction(clip).play();
     }
@@ -380,12 +387,22 @@ export function createHumanoidActor(options: {
           shortestDelta(rig.bodyYaw, rig.pose.bodyYaw) * (1 - Math.exp(-lambda * safeDt));
       }
 
+      const kin = combat && strikeKinematics(combat);
+      const clipDriven =
+        clipPlayer?.update(
+          selectNeoClip(input, combat, kin ?? NO_STRIKE, stanceActive),
+          kin ?? NO_STRIKE,
+          hs,
+          safeDt,
+        ) ?? false;
+
       const pitch = (input.pitch - Math.PI / 2) * rig.flyAmount;
       const lean =
         (input.mode === 'wallrun' ? (input.wallSide ?? 0) * 0.25 : 0) +
         (input.bulletTimeActive ? -(input.strafeMove ?? 0) * 0.35 : 0);
       body.rotation.x = pitch;
-      body.rotation.y = -(input.roll ?? 0) * rig.flyAmount + rig.bodyYaw;
+      body.rotation.y =
+        -(input.roll ?? 0) * rig.flyAmount + (clipDriven ? 0 : rig.bodyYaw);
       body.rotation.z = lean * (1 - rig.flyAmount);
       body.position.set(
         0,
@@ -409,7 +426,7 @@ export function createHumanoidActor(options: {
       placeModel(stuntBlend, input.stunt);
 
       if (mixer) mixer.update(safeDt);
-      else {
+      else if (!clipDriven) {
         for (const key of BONE_KEYS) {
           const bone = bones[key];
           const rest = restQuats.get(key);
@@ -478,6 +495,7 @@ export function createHumanoidActor(options: {
         resetCoatCloth(coat, _pins);
       }
       if (trail) trail.clear();
+      clipPlayer?.reset();
     },
   };
   return actor;

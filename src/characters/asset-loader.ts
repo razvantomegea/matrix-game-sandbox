@@ -22,10 +22,30 @@ export type MixamoBoneKey =
 
 export type MixamoBoneMap = Partial<Record<MixamoBoneKey, Object3D>>;
 
+export const NEO_CLIP_NAMES = [
+  'idle',
+  'combat_idle',
+  'walk',
+  'run',
+  'jab',
+  'cross',
+  'elbow',
+  'hook',
+  'kick_push',
+  'kick_roundhouse',
+  'guard',
+  'parry',
+  'fly_hover',
+  'fly_fast',
+] as const;
+export type NeoClipName = (typeof NEO_CLIP_NAMES)[number];
+export type NeoClips = Partial<Record<NeoClipName, AnimationClip>>;
+
 export interface LoadedCharacterAsset {
   role: CharacterRole;
   scene: Group;
   animations: AnimationClip[];
+  clips?: NeoClips;
 }
 
 export interface CharacterAssetError {
@@ -41,6 +61,8 @@ export interface CharacterAssetPack {
 type GltfLoadFn = (url: string) => Promise<{ scene: Group; animations: AnimationClip[] }>;
 
 const ROLE_PATTERN = /^(neo|agent|civilian)(?:\.glb)?$/i;
+const NEO_CLIP_PATTERN = /^neo\/anims\/([a-z_]+)\.glb$/i;
+export const ROOT_POSITION_TRACK = /^(?:mixamorig\d*[:_]?)?Hips(?:_\d+)?\.position$/i;
 const MIXAMO_PATTERN = /^mixamorig:?(.+)$/;
 const MIXAMO_BONES: Record<string, MixamoBoneKey | undefined> = {
   Hips: 'hips',
@@ -67,6 +89,40 @@ export function parseAvailableCharacterModels(
     if (match?.[1]) roles.add(match[1].toLowerCase() as CharacterRole);
   }
   return [...roles].sort();
+}
+
+function neoClipFiles(entries: readonly string[]) {
+  return entries.flatMap((entry) => {
+    const stem = NEO_CLIP_PATTERN.exec(entry)?.[1]?.toLowerCase();
+    const name = NEO_CLIP_NAMES.find((known) => known === stem);
+    return name ? [{ name, entry }] : [];
+  });
+}
+
+export function parseNeoClipEntries(entries: readonly string[]): NeoClipName[] {
+  return neoClipFiles(entries).map((file) => file.name);
+}
+
+/** Freezes the hips' horizontal travel; the vertical axis is Y, or Z under a Blender 90° X parent. */
+export function stripRootMotion(clip: AnimationClip): AnimationClip {
+  const stripped = clip.clone();
+  for (const track of stripped.tracks) {
+    if (!ROOT_POSITION_TRACK.test(track.name)) continue;
+    const { values } = track;
+    const stride = values.length / track.times.length;
+    // Cubic-spline keys are (in-tangent, value, out-tangent) triples.
+    const valueAt = stride === 9 ? 3 : 0;
+    const first = [0, 1, 2].map((axis) => values[valueAt + axis] ?? 0);
+    const magnitude = first.map(Math.abs);
+    const vertical = magnitude.indexOf(Math.max(...magnitude));
+    for (let i = 0; i < values.length; i += 3) {
+      const isValue = i % stride === valueAt;
+      for (const [axis, start] of first.entries()) {
+        if (axis !== vertical) values[i + axis] = isValue ? start : 0;
+      }
+    }
+  }
+  return stripped;
 }
 
 export function hasCharacterModel(
@@ -97,6 +153,30 @@ export function cloneLoadedCharacter(asset: LoadedCharacterAsset): {
 
 const defaultLoadGltf: GltfLoadFn = (url) => new GLTFLoader().loadAsync(url);
 
+function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+async function loadNeoClips(
+  entries: readonly string[],
+  loadGltf: GltfLoadFn,
+  errors: CharacterAssetError[],
+): Promise<NeoClips> {
+  const clips: NeoClips = {};
+  await Promise.all(
+    neoClipFiles(entries).map(async ({ name, entry }) => {
+      try {
+        const clip = (await loadGltf(`/models/${entry}`)).animations[0];
+        if (!clip) throw new Error('file has no animation');
+        clips[name] = stripRootMotion(clip);
+      } catch (err) {
+        errors.push({ role: 'neo', message: `clip ${name}: ${errorMessage(err)}` });
+      }
+    }),
+  );
+  return clips;
+}
+
 export async function loadCharacterAssets(
   entries: readonly string[] = availableCharacterModels,
   loadGltf: GltfLoadFn = defaultLoadGltf,
@@ -106,12 +186,18 @@ export async function loadCharacterAssets(
     parseAvailableCharacterModels(entries).map(async (role) => {
       try {
         const gltf = await loadGltf(`/models/${role}.glb`);
-        pack.models[role] = { role, scene: gltf.scene, animations: gltf.animations };
-      } catch (err) {
-        pack.errors.push({
+        const asset: LoadedCharacterAsset = {
           role,
-          message: err instanceof Error ? err.message : String(err),
-        });
+          scene: gltf.scene,
+          animations: gltf.animations,
+        };
+        if (role === 'neo') {
+          const clips = await loadNeoClips(entries, loadGltf, pack.errors);
+          if (Object.keys(clips).length > 0) asset.clips = clips;
+        }
+        pack.models[role] = asset;
+      } catch (err) {
+        pack.errors.push({ role, message: errorMessage(err) });
       }
     }),
   );
