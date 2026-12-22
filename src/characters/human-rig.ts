@@ -468,6 +468,7 @@ export function createHumanoidActor(options: {
       restoreModel();
       rig.stanceTimer = 0;
       rig.bodyYaw = 0;
+      rig.flyAmount = 0;
       rig.prevYaw = Number.NaN;
       rig.hasPrevVel = false;
       rig.prevVelLocal.set(0, 0, 0);

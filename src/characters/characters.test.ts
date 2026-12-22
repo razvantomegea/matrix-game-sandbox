@@ -1437,3 +1437,23 @@ describe('courier outfit', () => {
     expect(kade.coat).toBeNull();
   });
 });
+
+describe('humanoid actor reset', () => {
+  it('drops the flight lean', () => {
+    const library = createCharacterMaterialLibrary();
+    const actor = createHumanoidActor({ materials: library.neo });
+    const input: HumanoidPoseInput = {
+      pos: new Vector3(),
+      yaw: 0,
+      pitch: 0,
+      horizontalSpeed: 40,
+      verticalVel: 0,
+      mode: 'flying',
+    };
+    for (let n = 0; n < 60; n += 1) actor.update(1 / 60, input);
+    expect(Math.abs(actor.root.children[0]?.rotation.x ?? 0)).toBeGreaterThan(1);
+    actor.reset();
+    actor.update(1 / 60, { ...input, horizontalSpeed: 0, mode: 'ground' });
+    expect(actor.root.children[0]?.rotation.x).toBeCloseTo(0);
+  });
+});
